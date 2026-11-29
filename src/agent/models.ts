@@ -23,6 +23,7 @@ import { createLlmLimiter } from "./llm-concurrency.ts";
 import { promptToolStream } from "./prompt-tool-stream.ts";
 import { toolSalvageStream } from "./tool-salvage-stream.ts";
 import { repeatGuardStream } from "./repeat-guard-stream.ts";
+import { questionLeakGuardStream } from "./question-leak-guard-stream.ts";
 
 /** App identity is immutable and shared by Models and every native Agent.
  * Agent's default Pi attribution otherwise overrides the Models identity. */
@@ -147,12 +148,18 @@ function officeStreams(): ProviderStreams {
 	// its reply (a ```json quiz, a ```mermaid plan) into the real call — see
 	// tool-salvage-stream.ts. Prompt mode has its own text-call parser.
 	return {
-		stream: (model, context, options) => officeConfig().llmToolMode === "prompt"
-			? promptToolStream(repeatGuardStream((m, c, o) => upstream.stream(m, c, optionsFor(m.id, o))))(model, context, options)
-			: toolSalvageStream(repeatGuardStream((m, c, o) => upstream.stream(m, c, optionsFor(m.id, o))))(model, context, options),
-		streamSimple: (model, context, options) => officeConfig().llmToolMode === "prompt"
-			? promptToolStream(repeatGuardStream((m, c, o) => upstream.streamSimple(m, c, optionsFor(m.id, o))))(model, context, options)
-			: toolSalvageStream(repeatGuardStream((m, c, o) => upstream.streamSimple(m, c, optionsFor(m.id, o))))(model, context, options),
+		stream: (model, context, options) => {
+			const parsed = officeConfig().llmToolMode === "prompt"
+				? promptToolStream(repeatGuardStream((m, c, o) => upstream.stream(m, c, optionsFor(m.id, o))))
+				: toolSalvageStream(repeatGuardStream((m, c, o) => upstream.stream(m, c, optionsFor(m.id, o))));
+			return (isGptOssModel(model.id) ? questionLeakGuardStream(parsed) : parsed)(model, context, options);
+		},
+		streamSimple: (model, context, options) => {
+			const parsed = officeConfig().llmToolMode === "prompt"
+				? promptToolStream(repeatGuardStream((m, c, o) => upstream.streamSimple(m, c, optionsFor(m.id, o))))
+				: toolSalvageStream(repeatGuardStream((m, c, o) => upstream.streamSimple(m, c, optionsFor(m.id, o))));
+			return (isGptOssModel(model.id) ? questionLeakGuardStream(parsed) : parsed)(model, context, options);
+		},
 	};
 }
 

@@ -26,3 +26,5 @@ Prefer a short set of meaningful multiple-choice options whenever they make the 
 ### One question at a time
 
 Use each answer to decide what to ask next.
+
+The question tool call is the ONLY place the next question is posed. Never preview, quote, duplicate, or answer that upcoming question in your prose — especially while giving feedback on the learner's previous answer. Finish the feedback, then make the call; its committed answer stays inside the call until the learner answers.
