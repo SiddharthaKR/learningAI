@@ -253,7 +253,10 @@ export function practiceTools(ctx: PracticeToolContext): Record<string, AgentToo
 	return healToolRecord({
 		problem: problemTool(gate, ctx.graphNodes),
 		conclude: concludeTool(gate),
-		...(ctx.jobs ? (() => { const jobs = jobTools(ctx.jobs!); return { ...(jobs.research ? { research: jobs.research } : {}), pdf: jobs.pdf! }; })() : {}),
+		...(ctx.jobs ? (() => {
+			const jobs = jobTools({ ...ctx.jobs!, waitForResearch: true, handoffMode: "practice" });
+			return { ...(jobs.research ? { research: jobs.research } : {}), pdf: jobs.pdf! };
+		})() : {}),
 		...(ctx.graph ? proberGraphTools(ctx.graph) : {}),
 	});
 }

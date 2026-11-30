@@ -33,6 +33,7 @@ import {
 	buildAbortSteer,
 	buildSubagentSteer,
 	isSubagentFailure,
+	subagentHandoffMode,
 	steerDelivered,
 	type DemoResult,
 	type JobUsage,
@@ -329,6 +330,29 @@ describe("steer helpers (contracts.ts)", () => {
 		assert.equal(data.kind, "research");
 		assert.equal(data.toolCallId, "call-x");
 		assert.deepEqual(data.result, research);
+	});
+
+	it("research and PDF handoffs follow Chat, Practice, probe, and post-probe Teaching modes", () => {
+		const probeRecord = { messages: [] };
+		const teachingRecord = { messages: nativeToolMessages("teach me", "probe_done", "call-pd-mode", { ok: true }) };
+		assert.equal(subagentHandoffMode({ ...probeRecord, kind: "chat" }), "direct");
+		assert.equal(subagentHandoffMode(probeRecord), "direct", "Teaching while probing answers directly");
+		assert.equal(subagentHandoffMode({ ...probeRecord, kind: "practice" }), "practice");
+		assert.equal(subagentHandoffMode(teachingRecord), "lesson", "Teaching after probing keeps lesson integration");
+
+		const researchJob = { id: "jr-mode", kind: "research" as const, toolCallId: "cr-mode" };
+		const directResearch = buildSubagentSteer(researchJob, research, "direct").content;
+		assert.ok(directResearch.includes("Answer the learner's request directly from this brief and cite its sources. Do not turn it into a lesson unless requested."));
+		assert.ok(!directResearch.includes("Weave it into the lesson"));
+		const practiceResearch = buildSubagentSteer(researchJob, research, "practice").content;
+		assert.ok(practiceResearch.includes("resume the practice flow"));
+		assert.ok(!practiceResearch.includes("Weave it into the lesson"));
+		assert.ok(buildSubagentSteer(researchJob, research, "lesson").content.includes("Weave it into the lesson"));
+
+		const pdf: PdfResult = { path: "/tmp/mode.pdf", question: "q", brief: "PDF BRIEF", pagesRead: [1], pagesConsulted: [1] };
+		const directPdf = buildSubagentSteer({ id: "jp-mode", kind: "pdf", toolCallId: "cp-mode" }, pdf, "direct").content;
+		assert.ok(directPdf.includes("Answer the learner's request directly from this brief and cite its pages. Do not turn it into a lesson unless requested."));
+		assert.ok(!directPdf.includes("cite its sources"));
 	});
 
 	it("accumulateJobUsage: sums per model call; fields NO call reported stay undefined (absent is not zero)", () => {
@@ -1628,8 +1652,10 @@ describe("stale-job recovery sweep (liveness-gated)", () => {
 	it("an orphan WITH a stored result is re-delivered: the wake fires and the job flips done", async () => {
 		const { jobId } = orphanJob({ brief: "Done: it works.", sources: [] });
 		let fired = 0;
-		setTurnRunner(async () => {
+		let recovered: SteerMessage | undefined;
+		setTurnRunner(async (_chatId, input) => {
 			fired++;
+			recovered = ((input as SteerInput).steers as SteerMessage[])[0];
 			return 200;
 		});
 		resetSweepThrottle();
@@ -1637,6 +1663,7 @@ describe("stale-job recovery sweep (liveness-gated)", () => {
 		await waitFor(() => fired > 0, 8000, "recovery wake fired");
 		await waitFor(() => jobStore.getJob(jobId)!.status !== "running", 8000, "orphan settled after re-delivery");
 		assert.equal(jobStore.getJob(jobId)!.status, "done");
+		assert.ok(recovered?.content.includes("Answer the learner's request directly from this brief"), "recovery derives the persisted probe phase too");
 	});
 });
 

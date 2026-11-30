@@ -4,13 +4,13 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { piEngineFor, type PiEngine, type ThinkingLevel } from "../models.ts";
 import { providerEventObserver, type ProviderEventObserver } from "../provider-events.ts";
-import type { PdfResult, PdfToolInput } from "../../core/contracts.ts";
+import type { PdfResult, PdfToolInput, SubagentHandoffMode } from "../../core/contracts.ts";
 import { getHeadless, type HeadlessApi } from "./headless.ts";
 import { pdfExtract, pdfInfo, pdfProbe, pdfSearch, type PdfSearchHit } from "./pdf-ops.ts";
 
 /**
  * The pdf-reader sub-agent (sources v0, 2026-09): reads a learner-provided
- * PDF on the teacher's behalf — a hand-rolled loop like the visual-maker's
+ * PDF on the active agent's behalf — a hand-rolled loop like the visual-maker's
  * (image-in-the-loop can't ride the execute-tool plumbing: rendered pages
  * are shown to THIS agent's eyes, never delivered onward — user-decided).
  *
@@ -23,9 +23,9 @@ import { pdfExtract, pdfInfo, pdfProbe, pdfSearch, type PdfSearchHit } from "./p
  * runPdfJob wraps it into PdfResult with pagesConsulted tracked by the loop.
  */
 
-const INSTRUCTIONS = `You are a PDF reading specialist. You work for a teacher agent inside a learning
-application: given a PDF path and a question, read the document on the teacher's behalf and
-produce a focused brief that the teacher can teach from, with page citations.
+const INSTRUCTIONS = `You are a PDF reading specialist inside a learning application. Given a PDF
+path and a question, read the document on the active agent's behalf and produce a focused brief
+for the learner's current request, with page citations.
 
 You operate in an isolated context. The task gives you the PDF path and the question — that is
 everything you know.
@@ -50,7 +50,7 @@ page spec, change the query, lower DPI. If the document genuinely cannot answer 
 say so in the brief instead of inventing content.
 
 Your FINAL assistant message is your entire deliverable — it must stand alone, in this format:
-2-6 sentences (or short sections) answering the teacher's question from the document, each
+2-6 sentences (or short sections) answering the active agent's question from the document, each
 claim cited as (p. N). End with a line "Pages consulted: N, N, …" listing every page you
 extracted or rendered.`;
 
@@ -64,6 +64,7 @@ const EXTRACT_CAP = 24_000;
 export interface PdfReaderOptions {
 	engine?: PiEngine;
 	teachingLanguage?: "en" | "ja";
+	handoffMode?: SubagentHandoffMode;
 	abortSignal?: AbortSignal;
 	onUsage?: (usage: Usage) => void;
 	onActivity?: (line: string) => void;
@@ -186,9 +187,16 @@ export async function runPdfReaderAgent(
 	// factory pin to consult (engine.level is the resolved/clamped value).
 	const reasoning = engine.level;
 	const sessionId = randomUUID();
+	const handoffMode = opts.handoffMode ?? "lesson";
+	const intendedUse = handoffMode === "direct"
+		? "The active agent will answer the learner's request directly from this brief. Gather only the document evidence needed for that answer; do not design a lesson."
+		: handoffMode === "practice"
+			? "The active agent will use this brief to resume the practice flow. Gather only the document evidence needed for the problem, verdict, or hint; do not design a lesson."
+			: "The teacher will weave this brief into the lesson. Gather the document evidence needed for that teaching context.";
 	const prompt = [
 		`PDF path: ${pdfPath}`,
-		`Question (what the teacher needs from this document): ${input.question || "(no question — give a structural overview)"}`,
+		`Question (what the active agent needs from this document): ${input.question || "(no question — give a structural overview)"}`,
+		`Intended use: ${intendedUse}`,
 		"",
 		"Read the document per your doctrine, then produce your final brief in the required format.",
 	].join("\n");
@@ -207,7 +215,7 @@ export async function runPdfReaderAgent(
 		for (let iteration = 0; iteration < maxIterations; iteration++) {
 			const result = await streamOnce(
 				engine,
-				`${INSTRUCTIONS}\n\nWrite your brief in ${opts.teachingLanguage === "ja" ? "Japanese" : "English"}, the fixed teaching language for this session.`,
+				`${INSTRUCTIONS}\n\nWrite your brief in ${opts.teachingLanguage === "ja" ? "Japanese" : "English"}, the fixed response language for this session.`,
 				messages,
 				toolDeclarations,
 				sessionId,

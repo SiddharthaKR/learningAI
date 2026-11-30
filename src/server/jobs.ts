@@ -59,6 +59,7 @@ import {
 	buildAbortSteer,
 	buildSubagentSteer,
 	isSubagentFailure,
+	subagentHandoffMode,
 	steerDelivered,
 	type JobRecord,
 	type SteerMessage,
@@ -668,7 +669,8 @@ export function recoverStaleJobs(): void {
 				if (isTurnRunning(job.chatId)) continue; // a wake turn may be delivering it right now
 				if (job.result) {
 					// The wake never fired (or crashed mid-flight): re-deliver.
-					const steer = buildSubagentSteer(job, job.result as never);
+					const record = stores.chatStore.getChat(job.chatId)!;
+					const steer = buildSubagentSteer(job, job.result as never, subagentHandoffMode(record));
 					stores.jobStore.updateJob(job.id, { activity: "recovering: re-delivering" });
 					void deliverJobResult(steer).catch(() => {
 						/* deliverJobResult marks the job error on failure */

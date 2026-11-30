@@ -3,6 +3,7 @@ import type { SearchProvider } from "../../core/search.ts";
 import {
 	accumulateJobUsage,
 	buildSubagentSteer,
+	subagentHandoffMode,
 	piUsageToStep,
 	type DemoResult,
 	type DemoToolInput,
@@ -315,7 +316,12 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		// the record and queues the abort steer itself.
 		if (job.status !== "running") return;
 		jobStore.updateJob(jobId, { result, activity: "delivering result" });
-		const steer = buildSubagentSteer(job, result);
+		const chat = chatStore.getChat(job.chatId);
+		if (!chat) {
+			jobStore.updateJob(jobId, { status: "error", error: `Chat not found: ${job.chatId}`, activity: "delivery failed" });
+			return;
+		}
+		const steer = buildSubagentSteer(job, result, subagentHandoffMode(chat));
 		try {
 			await deliver(steer);
 		} catch (err) {
@@ -352,10 +358,18 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		const input = (passedInput ?? resolveInput(job, passedInput)) as ResearchToolInput | undefined;
 		const question = typeof input?.question === "string" && input.question.trim() ? input.question : "(no question)";
 		const context = typeof input?.context === "string" && input.context.trim() ? input.context : undefined;
-		const teachingLanguage = chatStore.getChat(job.chatId)?.teachingLanguage === "ja" ? "Japanese" : "English";
+		const chat = chatStore.getChat(job.chatId)!;
+		const teachingLanguage = chat.teachingLanguage === "ja" ? "Japanese" : "English";
+		const handoffMode = subagentHandoffMode(chat);
+		const intendedUse = handoffMode === "direct"
+			? "The active agent will answer the learner's request directly from this brief. Gather only the evidence needed for that answer; do not design a lesson."
+			: handoffMode === "practice"
+				? "The active agent will use this brief to verify and resume the practice flow. Gather only the facts needed for the problem, verdict, or hint; do not design a lesson."
+				: "The teacher will weave this brief into the lesson. Gather the evidence needed for that teaching context.";
 
 		const prompt = [
-			`Write the final research brief in ${teachingLanguage}, the fixed teaching language for this session.`,
+			`Write the final research brief in ${teachingLanguage}, the fixed response language for this session.`,
+			`Intended use: ${intendedUse}`,
 			// Today's date (owner, 2026-11-25): without it a 2024 release
 			// read as "the latest" to the researcher.
 			`Today's date: ${researchDate()}.`,
@@ -500,7 +514,8 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		const input = (passedInput ?? resolveInput(job, passedInput)) as PdfToolInput | undefined;
 		const path = typeof input?.path === "string" && input.path.trim() ? input.path.trim() : "";
 		const question = typeof input?.question === "string" ? input.question : "";
-		const teachingLanguage = chatStore.getChat(job.chatId)?.teachingLanguage === "ja" ? "ja" : "en";
+		const chat = chatStore.getChat(job.chatId)!;
+		const teachingLanguage = chat.teachingLanguage === "ja" ? "ja" : "en";
 
 		try {
 			jobStore.updateJob(jobId, { activity: "reading pdf" });
@@ -509,6 +524,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 			{
 				engine: model,
 				teachingLanguage,
+				handoffMode: subagentHandoffMode(chat),
 				abortSignal: loop.abortSignal,
 				chatId: loop.chatId,
 				onUsage: (usage) => loop.onUsage(piUsageToStep(usage)),

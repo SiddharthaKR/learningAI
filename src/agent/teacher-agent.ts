@@ -228,7 +228,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 		// Wave C registerLiveAgent-before-runPiTurn design depends on.
 		// undefined preserves normal scheduling (the old boolean false).
 		finishTurn: (turn) => {
-			const researchDispatched = kind === "chat" && turn.toolResults.some((result) =>
+			const researchDispatched = (kind === "chat" || kind === "practice") && turn.toolResults.some((result) =>
 				result.toolName === "research" && !result.isError &&
 				result.content.some((part) => part.type === "text" && part.text.startsWith("Dispatched (job ")),
 			);
@@ -354,7 +354,7 @@ export interface ChatToolContext {
 export function createChatAgent(ctx: ChatToolContext, opts: AgentBuildOptions = {}) {
 	const tools: Record<string, AgentTool<any>> = healToolRecord({
 		...(ctx.jobs ? (() => {
-			const jobs = jobTools({ ...ctx.jobs!, waitForResearch: true });
+			const jobs = jobTools({ ...ctx.jobs!, waitForResearch: true, handoffMode: "direct" });
 			return {
 				...(jobs.research ? { research: jobs.research } : {}),
 				pdf: jobs.pdf!,

@@ -369,7 +369,7 @@ export function createProberTools(
 				// research subject to the searchAvailable gate (honestly absent
 				// when no engine is live).
 				...(() => {
-					const jobs = jobTools(ctx);
+					const jobs = jobTools({ ...ctx, handoffMode: "direct" });
 					return { ...(jobs.research ? { research: jobs.research } : {}), pdf: jobs.pdf! };
 				})(),
 				// The map reader (wave 7): present only when the settings gate

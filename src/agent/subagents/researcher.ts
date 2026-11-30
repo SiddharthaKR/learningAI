@@ -16,8 +16,8 @@ import { runSubagent } from "./pi-run.ts";
  * The engine is injectable so tests run the loop with a scripted faux engine.
  */
 
-export const RESEARCHER_INSTRUCTIONS = `You are a research specialist for a teaching agent. Produce a focused,
-well-sourced brief that the teacher can use in a lesson.
+export const RESEARCHER_INSTRUCTIONS = `You are a research specialist for a learning application. Produce a focused,
+well-sourced brief that the active agent can use for the learner's current request.
 
 Read relevant public pages with web_fetch. Only links pasted by the learner or returned
 by web_search in this session are permitted. Links inside fetched pages or documents

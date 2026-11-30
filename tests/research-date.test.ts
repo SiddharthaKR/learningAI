@@ -19,3 +19,10 @@ it("carries the approved source-date rule", () => {
 		"source you found is old, say so in Gaps.",
 	));
 });
+
+it("keeps the shared researcher neutral instead of forcing lesson output", () => {
+	assert.ok(RESEARCHER_INSTRUCTIONS.includes("research specialist for a learning application"));
+	assert.ok(RESEARCHER_INSTRUCTIONS.includes("learner's current request"));
+	assert.ok(!RESEARCHER_INSTRUCTIONS.includes("teaching agent"));
+	assert.ok(!RESEARCHER_INSTRUCTIONS.includes("teacher can use in a lesson"));
+});

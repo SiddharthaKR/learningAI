@@ -1,7 +1,7 @@
 import { Type, type Static } from "typebox";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { serverExecute } from "../tool-execute.ts";
-import type { JobRecord } from "../../core/contracts.ts";
+import type { JobRecord, SubagentHandoffMode } from "../../core/contracts.ts";
 import type { JobStore } from "../../core/ports.ts";
 
 /**
@@ -17,6 +17,8 @@ import type { JobStore } from "../../core/ports.ts";
 /** What the job tools need at execute time (injected by the composition root). */
 export interface JobToolContext {
 	waitForResearch?: boolean;
+	/** The foreground agent's use for returned research/PDF briefs. */
+	handoffMode?: SubagentHandoffMode;
 	chatId: string;
 	/** Creates the job record (deduped by toolCallId). */
 	jobStore: JobStore;
@@ -34,11 +36,11 @@ export interface JobToolContext {
 
 export const researchInputSchema = Type.Object({
 	question: Type.String({
-		description: "The single research question to answer. Make it specific — the researcher sees nothing else of the lesson.",
+		description: "The single research question to answer. Make it specific — the researcher sees nothing else of the session.",
 	}),
 	context: Type.Optional(
 		Type.String({
-			description: "Why you need this / what the lesson needs it for — focuses the brief. One or two sentences.",
+			description: "Why you need this / what the current request needs it for — focuses the brief. One or two sentences.",
 		}),
 	),
 });
@@ -65,7 +67,7 @@ export const pdfInputSchema = Type.Object({
 	question: Type.String({
 		description:
 			"What you need from the document — the specific content, explanation, or answer to extract and brief. " +
-			"The reader sees NOTHING else of the lesson.",
+			"The reader sees NOTHING else of the session.",
 	}),
 });
 
@@ -123,6 +125,44 @@ const PDF_DESCRIPTION =
 	"continues; the brief arrives later as a new message. For quick looks at plain text or image files, use the read tool " +
 	"directly instead of dispatching.";
 
+function researchDescription(ctx: JobToolContext): string {
+	if (!ctx.waitForResearch) {
+		if (ctx.handoffMode === "direct")
+			return "Dispatch a background web-research agent for current facts or uncertain specifics. The call is asynchronous and the brief arrives later. Use it to answer the learner's request directly, cite its sources, and do not turn it into a lesson unless requested.";
+		return RESEARCH_DESCRIPTION;
+	}
+	return ctx.handoffMode === "practice"
+		? "Research current facts or uncertain specifics needed for practice. Dispatching ends this turn. Resume the practice flow from the returned brief when it arrives."
+		: "Research current facts or uncertain specifics. Dispatching ends this turn. Answer the learner's request directly from the returned brief when it arrives.";
+}
+
+function researchAck(ctx: JobToolContext): string {
+	if (!ctx.waitForResearch) {
+		if (ctx.handoffMode === "direct")
+			return "This call is fire-and-forget: continue probing without waiting or polling. The research brief arrives as a new message; answer the learner's request directly from it and cite its sources.";
+		return RESEARCH_ACK;
+	}
+	return ctx.handoffMode === "practice"
+		? "Research is running. This turn ends here and the practice flow resumes when the brief arrives."
+		: "Research is running. This turn ends here and resumes when the brief arrives.";
+}
+
+function pdfDescription(ctx: JobToolContext): string {
+	if (ctx.handoffMode === "direct")
+		return "Dispatch a background reader for a learner-provided PDF. It returns a brief with page citations for answering the learner's request directly; do not turn it into a lesson unless requested.";
+	if (ctx.handoffMode === "practice")
+		return "Dispatch a background reader for a learner-provided PDF. It returns a brief with page citations to support the current practice problem, verdict, or hint without turning it into a lesson.";
+	return PDF_DESCRIPTION;
+}
+
+function pdfAck(ctx: JobToolContext): string {
+	if (ctx.handoffMode === "direct")
+		return "This call is fire-and-forget: continue without waiting or polling. The document brief arrives as a new message; answer the learner's request directly from it and cite its pages.";
+	if (ctx.handoffMode === "practice")
+		return "This call is fire-and-forget: continue without waiting or polling. The document brief arrives as a new message; use it only for the current practice flow and cite its pages.";
+	return PDF_ACK;
+}
+
 /**
  * Per-request job tool registry: each tool closes over the composition root's
  * context (chatId + jobStore + the spawn seam), so concurrent chats never
@@ -140,12 +180,10 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 			research: {
 				name: "research",
 				label: "research",
-				description: ctx.waitForResearch
-					? "Research current facts or uncertain specifics. Dispatching ends this turn. Answer from the returned research brief when it arrives."
-					: RESEARCH_DESCRIPTION,
+				description: researchDescription(ctx),
 				parameters: researchInputSchema,
 				execute: serverExecute("research", researchInputSchema, (input, { toolCallId }) =>
-					dispatch(ctx, "research", toolCallId, ctx.waitForResearch ? "Research is running. This turn ends here and resumes when the brief arrives." : RESEARCH_ACK, input),
+					dispatch(ctx, "research", toolCallId, researchAck(ctx), input),
 				),
 			},
 		}),
@@ -161,9 +199,9 @@ export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
 		pdf: {
 			name: "pdf",
 			label: "pdf",
-			description: PDF_DESCRIPTION,
+			description: pdfDescription(ctx),
 			parameters: pdfInputSchema,
-			execute: serverExecute("pdf", pdfInputSchema, (input, { toolCallId }) => dispatch(ctx, "pdf", toolCallId, PDF_ACK, input)),
+			execute: serverExecute("pdf", pdfInputSchema, (input, { toolCallId }) => dispatch(ctx, "pdf", toolCallId, pdfAck(ctx), input)),
 		},
 	};
 }

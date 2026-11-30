@@ -6,14 +6,28 @@
  * master. Pure types + protocol docs + tiny pure helpers; type-only imports
  * of "ai" (safe everywhere: server, client, tests). See docs/vision.md.
  */
-import type { CallUsage } from "./chat.ts";
+import type { CallUsage, ChatRecord } from "./chat.ts";
 import type { LhMessage, LhMarkerMessage } from "../native-messages.ts";
 import { newHandoffMessage } from "../native-messages.ts";
+import { phaseAt3Lh } from "../phases.ts";
 
 // ─── Async sub-agent jobs (vision §2.5; plan.md Wave 0 protocol) ────────────
 
 export type JobKind = "research" | "demo" | "visual" | "pdf";
 export type JobStatus = "running" | "done" | "error";
+/** How a foreground agent should use a completed research/PDF brief. */
+export type SubagentHandoffMode = "direct" | "practice" | "lesson";
+
+/** Resolve the result handoff from durable session state. Teaching sessions
+ * stay direct during probing, then switch to lesson integration once the
+ * probe has concluded. */
+export function subagentHandoffMode(
+	record: Pick<ChatRecord, "kind" | "messages">,
+): SubagentHandoffMode {
+	if (record.kind === "chat") return "direct";
+	if (record.kind === "practice") return "practice";
+	return phaseAt3Lh(record.messages) === "probe" ? "direct" : "lesson";
+}
 
 export interface JobRecord {
 	id: string;
@@ -330,7 +344,11 @@ export function isSubagentFailure(
 }
 
 /** The model-facing text of a steer: what the result IS, what to do with it. */
-function steerText(kind: JobKind, result: ResearchResult | DemoResult | VisualResult | PdfResult): string {
+function steerText(
+	kind: JobKind,
+	result: ResearchResult | DemoResult | VisualResult | PdfResult,
+	handoffMode: SubagentHandoffMode,
+): string {
 	if (isSubagentFailure(kind, result)) {
 		if (kind === "research")
 			return `${(result as ResearchResult).brief}\n\nContinue with what you can establish and flag the uncertainty to the learner.`;
@@ -342,10 +360,22 @@ function steerText(kind: JobKind, result: ResearchResult | DemoResult | VisualRe
 			return `${(result as PdfResult).brief}\n\nContinue with what you can establish from the session and flag the gap to the learner.`;
 		return `The figure could not be made: ${(result as VisualResult).notes ?? "unknown reason"}. Fall back to prose or mermaid, or re-call visual with a tighter brief.`;
 	}
-	if (kind === "research")
-		return `Research complete — the researcher's full brief follows. Weave it into the lesson and cite its sources when you use its findings:\n\n${(result as ResearchResult).brief}`;
-	if (kind === "pdf")
-		return `PDF reading complete — the reader's brief on "${(result as PdfResult).path}" follows, with page citations. Weave it into the lesson and cite pages when you use it:\n\n${(result as PdfResult).brief}`;
+	if (kind === "research") {
+		const instruction = handoffMode === "direct"
+			? "Answer the learner's request directly from this brief and cite its sources. Do not turn it into a lesson unless requested."
+			: handoffMode === "practice"
+				? "Use this brief to resume the practice flow—pose or continue the problem, or provide the narrowly needed verdict or hint. Cite its sources and do not turn it into a lesson."
+				: "Weave it into the lesson and cite its sources when you use its findings.";
+		return `Research complete — the researcher's full brief follows. ${instruction}\n\n${(result as ResearchResult).brief}`;
+	}
+	if (kind === "pdf") {
+		const instruction = handoffMode === "direct"
+			? "Answer the learner's request directly from this brief and cite its pages. Do not turn it into a lesson unless requested."
+			: handoffMode === "practice"
+				? "Use this brief to resume the practice flow—pose or continue the problem, or provide the narrowly needed verdict or hint. Cite its pages and do not turn it into a lesson."
+				: "Weave it into the lesson and cite pages when you use it.";
+		return `PDF reading complete — the reader's brief on "${(result as PdfResult).path}" follows, with page citations. ${instruction}\n\n${(result as PdfResult).brief}`;
+	}
 	if (kind === "demo")
 		return `The demo "${(result as DemoResult).title}" is built, headlessly tested, and rendered in the lesson. Builder notes: ${
 			(result as DemoResult).notes ?? "(none)"
@@ -363,12 +393,13 @@ function steerText(kind: JobKind, result: ResearchResult | DemoResult | VisualRe
 export function buildSubagentSteer(
 	job: Pick<JobRecord, "id" | "kind" | "toolCallId">,
 	result: ResearchResult | DemoResult | VisualResult | PdfResult,
+	handoffMode: SubagentHandoffMode = "lesson",
 ): SteerMessage {
 	return {
 		id: `steer_${job.id}`,
 		role: "custom",
 		customType: "subagent-steer",
-		content: steerText(job.kind, result),
+		content: steerText(job.kind, result, handoffMode),
 		display: true,
 		details: {
 			jobId: job.id,
