@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDownIcon, CpuIcon } from "lucide-react";
 import { contextWindow, sessionCost, turnCost, type ChatSettings, type KnowledgeSearchScope, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, prettyModel } from "@/components/usage-format";
 import { catalogLimits, useModelCatalog } from "@/components/model-picker";
@@ -59,16 +60,22 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
  const copy = useI18n().activityUi;
  const { models } = useServerCapabilities();
  if (models.length === 0) return null;
+ const selected = models.includes(value) ? value : models[0]!;
  return (
-  <select
-   aria-label={copy.model}
-   value={models.includes(value) ? value : models[0]}
-   onChange={(event) => onChange(event.target.value)}
-   className="pointer-events-auto cursor-pointer rounded border border-border bg-background px-1 py-0.5 text-inherit"
-   data-testid="model-select"
-  >
-   {models.map((m) => <option key={m} value={m}>{m}</option>)}
-  </select>
+  <div className="relative flex h-8 min-w-0 max-w-full items-center" data-testid="model-select-control">
+   <CpuIcon aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
+   <select
+    aria-label={copy.model}
+    title={selected}
+    value={selected}
+    onChange={(event) => onChange(event.target.value)}
+    className="pointer-events-auto h-8 max-w-full cursor-pointer appearance-none rounded-lg border border-border bg-card/90 pl-8 pr-8 text-sm font-medium text-foreground shadow-sm transition-[background-color,border-color,box-shadow] hover:bg-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+    data-testid="model-select"
+   >
+    {models.map((m) => <option key={m} value={m}>{m}</option>)}
+   </select>
+   <ChevronDownIcon aria-hidden className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" />
+  </div>
  );
 }
 
@@ -196,6 +203,33 @@ export function StatsBar({
   }
  };
 
+ const sourceControls = (chatId || draftSources) && (() => {
+  // A running session saves each change to its record; the new-session screen
+  // holds them until the session exists (draftSources).
+  const settings = chatId ? sessionSettings : draftSources!.settings;
+  const disabled = chatId ? !sessionSettings || saving : false;
+  const change = (field: SourceField, value: boolean | KnowledgeSearchScope) => { if (chatId) void saveFlag(field, value); else draftSources!.onChange(field, value); };
+  return (
+   <div className="ml-auto flex flex-wrap items-center justify-end gap-3" data-testid="session-source-controls">
+    {(["webResearchEnabled", "officeKnowledgeEnabled"] as const).map((field) => (
+     <label key={field} className="flex cursor-pointer items-center gap-1.5">
+      <input
+       type="checkbox"
+       checked={settings?.[field] ?? false}
+       disabled={disabled}
+       onChange={(event) => change(field, event.target.checked)}
+       aria-label={field === "webResearchEnabled" ? webLabel : copy.officeKnowledge}
+       className="accent-foreground"
+      />
+      <span>{field === "webResearchEnabled" ? webLabel : copy.officeKnowledge}</span>
+     </label>
+    ))}
+    <KnowledgeScopeSelect settings={settings} disabled={chatId ? saving : false} onChange={(scope) => change("knowledgeScope", scope)} />
+    {chatId && settingError && <span role="alert" className="text-red-400">{settingError}</span>}
+   </div>
+  );
+ })();
+
 
 	return (
 		<div
@@ -294,33 +328,12 @@ export function StatsBar({
 				<div className="flex min-w-0 flex-1 items-center justify-center">{dictationSlot}</div>
 			)}
 
-   {draftModel && !chatId && <ModelSelect value={draftModel.value} onChange={draftModel.onChange} />}
-   {(chatId || draftSources) && (() => {
-    // A running session saves each change to its record; the new-session screen
-    // holds them until the session exists (draftSources).
-    const settings = chatId ? sessionSettings : draftSources!.settings;
-    const disabled = chatId ? !sessionSettings || saving : false;
-    const change = (field: SourceField, value: boolean | KnowledgeSearchScope) => { if (chatId) void saveFlag(field, value); else draftSources!.onChange(field, value); };
-    return (
-     <div className="flex flex-wrap items-center gap-3" data-testid="session-source-controls">
-      {(["webResearchEnabled", "officeKnowledgeEnabled"] as const).map((field) => (
-       <label key={field} className="flex cursor-pointer items-center gap-1.5">
-        <input
-         type="checkbox"
-         checked={settings?.[field] ?? false}
-         disabled={disabled}
-         onChange={(event) => change(field, event.target.checked)}
-         aria-label={field === "webResearchEnabled" ? webLabel : copy.officeKnowledge}
-         className="accent-foreground"
-        />
-        <span>{field === "webResearchEnabled" ? webLabel : copy.officeKnowledge}</span>
-       </label>
-      ))}
-      <KnowledgeScopeSelect settings={settings} disabled={chatId ? saving : false} onChange={(scope) => change("knowledgeScope", scope)} />
-      {chatId && settingError && <span role="alert" className="text-red-400">{settingError}</span>}
-     </div>
-    );
-   })()}
+   {!chatId && (draftModel || draftSources) ? (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="draft-control-row">
+     {draftModel && <ModelSelect value={draftModel.value} onChange={draftModel.onChange} />}
+     {sourceControls}
+    </div>
+   ) : sourceControls}
 
 		</div>
 	);

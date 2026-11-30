@@ -35,6 +35,31 @@ describe("new-session switches", () => {
 		const html = renderToStaticMarkup(<StatsBar turns={[]} />);
 		assert.ok(!html.includes('data-testid="session-source-controls"'));
 	});
+
+	it("groups a readable model pill and source switches in one responsive draft row", () => {
+		const html = renderToStaticMarkup(
+			<I18nProvider language="en">
+				<ServerCapabilitiesProvider models={["gemma4-12b-ctx32768", "gpt-oss-20b"]}>
+					<StatsBar
+						turns={[]}
+						draftModel={{ value: "gemma4-12b-ctx32768", onChange: () => {} }}
+						draftSources={{ settings: DRAFT_SOURCES_OFF, onChange: () => {} }}
+					/>
+				</ServerCapabilitiesProvider>
+			</I18nProvider>,
+		);
+		assert.match(html, /data-testid="draft-control-row"/);
+		assert.match(html, /data-testid="model-select-control"/);
+		assert.match(html, /data-testid="model-select"/);
+		assert.match(html, /appearance-none/);
+		assert.match(html, /h-8/);
+		assert.match(html, /focus-visible:ring-2/);
+		const rowStart = html.indexOf('data-testid="draft-control-row"');
+		const model = html.indexOf('data-testid="model-select-control"');
+		const sources = html.indexOf('data-testid="session-source-controls"');
+		assert.ok(rowStart < model && model < sources, "model and sources share the draft row in reading order");
+		assert.match(html, /title="gemma4-12b-ctx32768"/);
+	});
 });
 
 describe("web switch label follows the server's search setup", () => {
