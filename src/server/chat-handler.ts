@@ -97,12 +97,21 @@ import type {CallUsage, SteerMessage} from "../core/contracts.ts";
 const researchAvailable = (chatId: string) => stores.chatStore.getChat(chatId)?.settings?.webResearchEnabled === true;
 /** One extraction pipeline per owner, shared by that owner's front doors. */
 const extractionByOwner = new Map<string, ReturnType<typeof createExtractionPipeline>>();
+const accountStore = createAccountStore(PATHS.data);
 export function extractionForOwner(ownerId: string): ReturnType<typeof createExtractionPipeline> {
 	const existing = extractionByOwner.get(ownerId);
 	if (existing) return existing;
 	const pipeline = createExtractionPipeline({
 		ownerId,
 	...checkedStoresForUser(ownerId),
+	// The graph is account-owned, not session-owned. Resolve this FRESH for
+	// every extraction batch so switching the account UI language affects new
+	// nodes without translating or rewriting anything already in the ledger.
+	getGraphLanguage: async () => {
+		const account = await accountStore.byId(ownerId);
+		if (!account) throw new Error("Owner account no longer exists");
+		return account.uiLanguage;
+	},
 	// BYOK (owner, 2026-09-22): the extraction stages resolve the chain —
 	// role override → slot → NOTHING — read FRESH per stage call; an empty
 	// chain flows through as undefined and the pipeline refuses the run
@@ -420,7 +429,7 @@ export async function handleChatInput(
 	// (the default), the learner's 3rd probing answer ends the probe: the app
 	// writes probe_done from the answers and hands off to the teacher in this
 	// same turn (chosen over a reminder to the prober after a live test).
-	const account = await createAccountStore(PATHS.data).byId(currentUserId());
+	const account = await accountStore.byId(currentUserId());
 	if (
 		record.kind !== "practice" && record.kind !== "chat" &&
 		(input.type === "text" || input.type === "answer") &&

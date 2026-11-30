@@ -55,6 +55,8 @@ import {
 	NOTES_PREAMBLE,
 	EXTRACTOR_INSTRUCTIONS,
 	NOTES_EXTRACTOR_INSTRUCTIONS,
+	extractorInstructions,
+	graphLanguageInstruction,
 } from "../src/agent/subagents/extraction.ts";
 import { getGraph, simplifyChains } from "../src/core/graph.ts";
 import { ModelsNotConfiguredError, ProviderKeyMissingError, providerKeyMissing, type ModelSlotName } from "../src/core/settings.ts";
@@ -1487,6 +1489,86 @@ describe("the extractor redesign (owner, 2026-09-30): chains are the deliverable
 			assert.doesNotMatch(prompt, /follows\/supports/);
 		}
 	});
+
+	it("makes new graph text account-language-owned while preserving existing graph text", () => {
+		const japanese = graphLanguageInstruction("ja");
+		assert.match(japanese, /name and statement in natural Japanese/);
+		assert.match(japanese, /regardless of the source language/);
+		assert.match(japanese, /Japanese alternate terms/);
+		assert.match(japanese, /English technical terminology/);
+		assert.match(japanese, /Keep code, API and\s+library identifiers/);
+		assert.match(japanese, /preserve every existing node/);
+		assert.match(japanese, /without rewriting or translating its stored text/);
+
+		const english = graphLanguageInstruction("en");
+		assert.match(english, /name and statement in natural English/);
+		assert.match(english, /regardless of the source language/);
+		assert.match(english, /preserve every existing node/);
+
+		const sessionJapanese = extractorInstructions("session", "ja");
+		const notesJapanese = extractorInstructions("notes", "ja");
+		assert.ok(sessionJapanese.startsWith(EXTRACTOR_INSTRUCTIONS));
+		assert.ok(sessionJapanese.includes(SESSION_MESSAGE_ID_RULE));
+		assert.ok(notesJapanese.startsWith(NOTES_EXTRACTOR_INSTRUCTIONS));
+		assert.ok(!NOTES_EXTRACTOR_INSTRUCTIONS.includes("GRAPH LANGUAGE"), "base prompts stay locale-neutral");
+		assert.match(notesJapanese, /natural Japanese/);
+	});
+
+	it("resolves the account graph language fresh for each session extraction", async () => {
+		const { chatId } = fixtureChat();
+		const ledgers = memoryLedgers();
+		const systemPrompts: string[] = [];
+		let language: "en" | "ja" = "ja";
+		const pipeline = createExtractionPipeline({
+			chatStore,
+			graphStore: ledgers,
+			getGraphLanguage: () => language,
+			extractor: fauxEngine([
+				findingsStep(undefined, (prompt) => systemPrompts.push(prompt)),
+				findingsStep(undefined, (prompt) => systemPrompts.push(prompt)),
+			]),
+			auditor: fauxEngine([passThroughAuditStep(), passThroughAuditStep()]),
+		});
+
+		await pipeline.runExtraction(chatId);
+		language = "en";
+		const messages = chatStore.getChat(chatId)!.messages;
+		chatStore.saveMessages(chatId, [
+			...messages,
+			user("u4", "continue"),
+			...assistant("a4", [{ type: "text", text: "A newly taught idea." }]),
+		]);
+		await pipeline.runExtraction(chatId);
+
+		assert.equal(systemPrompts.length, 2);
+		assert.match(systemPrompts[0]!, /name and statement in natural Japanese/);
+		assert.match(systemPrompts[1]!, /name and statement in natural English/);
+	});
+
+	it("applies the same account graph language to imported notes", async () => {
+		const ledgers = memoryLedgers();
+		let systemPrompt = "";
+		const extractor = fauxEngine([
+			(context) => {
+				systemPrompt = capturedSystemPrompt(context);
+				return fauxAssistantMessage(
+					[fauxToolCall("submit_findings", NOTES_FINDINGS as unknown as ToolCall["arguments"], { id: "notes-language-call" })],
+					{ stopReason: "toolUse" },
+				);
+			},
+		]);
+		const pipeline = createExtractionPipeline({
+			chatStore,
+			graphStore: ledgers,
+			getGraphLanguage: () => "ja",
+			extractor,
+			auditor: submitModel("submit_review", NOTES_VERDICT),
+		});
+
+		await pipeline.importNotes({ filePath: "/vault/japanese-account.md", text: NOTES_TEXT });
+		assert.match(systemPrompt, /name and statement in natural Japanese/);
+		assert.match(systemPrompt, /original-source wording/);
+	});
 });
 
 describe("the notes front door (importNotes — format-agnostic)", () => {
@@ -1663,15 +1745,22 @@ function capturedView(context: unknown): string {
 	return typeof last?.content === "string" ? last.content : "";
 }
 
+function capturedSystemPrompt(context: unknown): string {
+	const messages = (context as { messages?: { role: string; content: string }[] }).messages ?? [];
+	const system = messages.find((m) => m.role === "system");
+	return typeof system?.content === "string" ? system.content : "";
+}
+
 /** An extractor step that submits FINDINGS, optionally capturing its view.
  *  The step plays by the anchor law it runs under (2026-10-13): every
  *  proposition's messageId is copied from a TEACHER [id] label of the
  *  CURRENT stretch, so multi-batch fixtures reuse this step across batches
  *  without ever naming a passage their batch does not hold. */
-function findingsStep(capture?: (view: string) => void): FauxResponseStep {
+function findingsStep(capture?: (view: string) => void, captureSystem?: (prompt: string) => void): FauxResponseStep {
 	return (context) => {
 		const view = capturedView(context);
 		capture?.(view);
+		captureSystem?.(capturedSystemPrompt(context));
 		const anchor = /TEACHER \[([^\]]+)\]/.exec(view)?.[1] ?? "a1";
 		const submit = {
 			...FINDINGS,

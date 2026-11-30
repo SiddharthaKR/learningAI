@@ -440,6 +440,35 @@ to the proposition they illustrate via the codeSnippets field. Include only the 
 export const EXTRACTOR_INSTRUCTIONS = `${SESSION_PREAMBLE}\n\n${EXTRACTION_CORE}\n\n${SESSION_MESSAGE_ID_RULE}`;
 export const NOTES_EXTRACTOR_INSTRUCTIONS = `${NOTES_PREAMBLE}\n\n${EXTRACTION_CORE}`;
 
+export type GraphLanguage = "en" | "ja";
+
+/**
+ * The graph belongs to the account, so its NEW learner-facing text follows
+ * the account UI language rather than the language of any individual source.
+ * Existing nodes remain authoritative: the digest is referenced by id and the
+ * deterministic merger keeps the first node line's canonical text.
+ */
+export function graphLanguageInstruction(language: GraphLanguage): string {
+	return language === "ja"
+		? `GRAPH LANGUAGE (ACCOUNT-OWNED): Write every NEW proposition's name and statement in natural Japanese,
+regardless of the source language. Aliases should include useful Japanese alternate terms and may also preserve
+original-source wording or established English technical terminology when that improves search. Keep code, API and
+library identifiers, mathematical notation, product names, and proper technical terms unchanged when translating
+them would be inaccurate. This rule applies only to new findings: preserve every existing node in THE GRAPH SO FAR
+by referencing its id, without rewriting or translating its stored text.`
+		: `GRAPH LANGUAGE (ACCOUNT-OWNED): Write every NEW proposition's name and statement in natural English,
+regardless of the source language. Aliases should include useful English alternate terms and may also preserve
+original-source wording or established non-English technical terminology when that improves search. Keep code, API
+and library identifiers, mathematical notation, product names, and proper technical terms unchanged when translating
+them would be inaccurate. This rule applies only to new findings: preserve every existing node in THE GRAPH SO FAR
+by referencing its id, without rewriting or translating its stored text.`;
+}
+
+export function extractorInstructions(kind: "session" | "notes", language: GraphLanguage): string {
+	const base = kind === "session" ? EXTRACTOR_INSTRUCTIONS : NOTES_EXTRACTOR_INSTRUCTIONS;
+	return `${base}\n\n${graphLanguageInstruction(language)}`;
+}
+
 // ── the same-source digest (owner, 2026-09-30 evening) ──
 //
 // Serialized digest-aware extraction REPLACED the spine stage (owner
@@ -476,6 +505,7 @@ function runExtractor(
 	engine: PiEngine | undefined,
 	sourceId: string,
 	prompt: string,
+	language: GraphLanguage,
 	existingIds: ReadonlySet<string>,
 	batchIds: ReadonlySet<string>,
 	signal: AbortSignal | undefined,
@@ -495,7 +525,7 @@ function runExtractor(
 		parameters: sessionFindingsSchema,
 		fill: fillFindings,
 		validate: (value) => validateSessionAnchors(value, batchIds) ?? validateFindingsChains(value, existingIds),
-		systemPrompt: EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: extractorInstructions("session", language),
 		prompt,
 		engine,
 		signal,
@@ -513,6 +543,7 @@ function runNotesExtractor(
 	engine: PiEngine | undefined,
 	sourceId: string,
 	prompt: string,
+	language: GraphLanguage,
 	existingIds: ReadonlySet<string>,
 	signal: AbortSignal | undefined,
 	onStep: (usage: Usage, model: string, step: number, finishReason: string, tools: string) => void,
@@ -526,7 +557,7 @@ function runNotesExtractor(
 		parameters: findingsSchema,
 		fill: fillNotesFindings,
 		validate: (value) => validateFindingsChains(value, existingIds),
-		systemPrompt: NOTES_EXTRACTOR_INSTRUCTIONS,
+		systemPrompt: extractorInstructions("notes", language),
 		prompt,
 		engine,
 		signal,
@@ -738,6 +769,10 @@ export interface ExtractionModels {
 
 export interface ExtractionPipelineDeps extends GraphDeps, ExtractionModels {
 	ownerId?: string;
+	/** Account-owned graph language, resolved fresh for every extraction
+	 *  batch so a preference change applies without rebuilding the pipeline.
+	 *  The factory default stays English for direct/core callers and tests. */
+	getGraphLanguage?: () => GraphLanguage | Promise<GraphLanguage>;
 	/** The chunk budget — the transcript-token share of the extractor's
 	 *  context; batches fill to it (the trigger fires on the same number,
 	 *  read fresh per turn by the composition root). OPTIONAL with the
@@ -937,6 +972,11 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		const graph = getGraph(graphStore);
 		const digest = sourceDigest(graph, sourceId);
 		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const language = await deps.getGraphLanguage?.() ?? "en";
+		// The account lookup above may yield. Recheck before constructing the
+		// model runner so an abort that landed in that gap cannot miss the
+		// runner's signal listener and leave a provider call alive.
+		signal?.throwIfAborted();
 		console.info(
 			`[extraction ${jobKey}] extractor starting (${view.split("\n").length} markdown lines` +
 				`${digest === "" ? "" : `, digest ${digest.split("\n").length} lines`})`,
@@ -947,6 +987,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			stageEngine("extractor", deps.extractor, sourceId),
 			sourceId,
 			prompt,
+			language,
 			new Set(graph.nodes.map((n) => n.id)),
 			batchIds,
 			signal,
@@ -1290,6 +1331,10 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		const graph = getGraph(graphStore);
 		const digest = sourceDigest(graph, input.id);
 		const prompt = digest === "" ? view : `${digest}\n\n${view}`;
+		const language = await deps.getGraphLanguage?.() ?? "en";
+		// Match the chat path: an abort during the fresh account lookup ends
+		// before a model runner is constructed.
+		signal?.throwIfAborted();
 		console.info(
 			`[extraction ${jobKey}] notes extractor starting (${view.split("\n").length} source lines` +
 				`${digest === "" ? "" : `, digest ${digest.split("\n").length} lines`})`,
@@ -1299,6 +1344,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			stageEngine("extractor", deps.extractor, input.id),
 			input.id,
 			prompt,
+			language,
 			new Set(graph.nodes.map((n) => n.id)),
 			signal,
 			(usage, model, step, finishReason, tools) => {
