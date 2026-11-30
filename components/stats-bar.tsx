@@ -145,7 +145,8 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
      testid="new-session-model-menu"
      preferredSide="up"
      align="left"
-     menuClass="flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
+     matchAnchorWidth
+     menuClass="flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
     >
      <OfficeModelMenuList models={models} selected={selected} label={copy.model} onPick={pick} />
     </MenuShell>

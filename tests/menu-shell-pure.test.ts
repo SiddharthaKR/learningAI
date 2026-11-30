@@ -79,4 +79,17 @@ describe("computeMenuPlacement — cap + position", () => {
 		assert.equal(p.style.left, 100);
 		assert.ok(!("right" in p.style));
 	});
+
+	it("optionally matches the anchor width so both menu edges align", () => {
+		const p = computeMenuPlacement(
+			{ top: 400, bottom: 440, left: 100, right: 307 },
+			viewport(800),
+			300,
+			"up",
+			"left",
+			true,
+		);
+		assert.equal(p.style.left, 100);
+		assert.equal(p.style.width, 207);
+	});
 });
