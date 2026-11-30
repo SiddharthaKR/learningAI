@@ -165,6 +165,9 @@ export interface SessionState {
 	messages: LhViewMessage[];
 	nativeMessages: LhMessage[];
 	status: SessionStatus;
+	/** A model step has started but its assistant message has not arrived.
+	 *  Keeps the shared Thinking… placeholder visible between steps. */
+	awaitingAssistant: boolean;
 	error: { message: string } | null;
 	/** Steers sent but not yet drained (composer steering, 2026-10-03):
 	 *  the queued indicator's truth. An entry dies when its id lands in
@@ -223,6 +226,8 @@ export class SessionModel {
 	private streamingIds = new Set<string>();
 	/** The in-flight assistant message's client id (see applyWireEvent). */
 	private streamingMessageId: string | null = null;
+	/** True between turn_start and the next assistant message event. */
+	private awaitingAssistantValue = false;
 	private statusValue: SessionStatus = "ready";
 	/** Request/loop failures are transient; provider failures derive from messages. */
 	private errorValue: { message: string } | null = null;
@@ -273,6 +278,7 @@ export class SessionModel {
 			messages: projectView(messages, live),
 			nativeMessages: messages,
 			status: this.statusValue,
+			awaitingAssistant: this.awaitingAssistantValue,
 			error: this.errorValue ?? providerError,
 			steerQueue: this.steerQueueValue,
 		};
@@ -290,6 +296,8 @@ export class SessionModel {
 
 	private setStatus(status: SessionStatus): void {
 		if (status === "submitted") this.liveFailureId = null;
+		if (status === "submitted") this.awaitingAssistantValue = true;
+		else if (status === "ready" || status === "error") this.awaitingAssistantValue = false;
 		this.statusValue = status;
 		this.readyRef = status === "ready";
 		this.onChange?.();
@@ -343,6 +351,14 @@ export class SessionModel {
 		}
 		const agent = event as unknown as AgentEvent;
 		switch (agent.type) {
+			case "turn_start":
+				// Every provider step begins here, including later steps inside a
+				// single teaching run. This is UI state only: it deliberately does
+				// not count as view work or release submitted→streaming.
+				if (!this.awaitingAssistantValue) this.mutate(() => {
+					this.awaitingAssistantValue = true;
+				});
+				return false;
 			case "message_start":
 			case "message_update":
 			case "message_end": {
@@ -387,10 +403,12 @@ export class SessionModel {
 					this.streamingMessageId = id;
 					this.streamingIds.add(id);
 					this.mutate(() => {
+						this.awaitingAssistantValue = false;
 						this.tail = [...this.tail, withId];
 					});
 				} else {
 					this.mutate(() => {
+						this.awaitingAssistantValue = false;
 						const idx = this.tail.findIndex((m) => m.id === id);
 						this.tail = idx === -1 ? [...this.tail, withId] : this.tail.with(idx, withId);
 					});
@@ -461,6 +479,7 @@ export class SessionModel {
 		} finally {
 			this.streamingIds = new Set();
 			this.executions = new Map();
+			this.awaitingAssistantValue = false;
 			if (this.statusValue !== "error") this.setStatus("ready");
 		}
 	}
@@ -726,6 +745,7 @@ export class SessionModel {
 		this.consumeAbort = null;
 		this.streamingIds = new Set();
 		this.streamingMessageId = null;
+		this.awaitingAssistantValue = false;
 		this.executions = new Map();
 		this.setStatus("ready");
 	}
@@ -736,6 +756,7 @@ export class SessionModel {
 			this.base = record;
 			this.tail = [];
 			this.streamingMessageId = null; // the tail (and its slot) is gone
+			this.awaitingAssistantValue = false;
 		});
 	}
 

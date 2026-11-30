@@ -293,7 +293,7 @@ export function Chat({
 	// (core/view.ts projectView); sends are ONE explicit input event each
 	// ({chatId, input} — the stash indirection died with the SDK), and the
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
-	const { messages, nativeMessages, send, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, setMessages, adoptRecord, status, error, stop, clearError, resumeStream, setReattachSettled } =
+	const { messages, nativeMessages, send, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, setMessages, adoptRecord, status, awaitingAssistant, error, stop, clearError, resumeStream, setReattachSettled } =
 		useChatSession({ chatId, initialMessages, initiallyInFlight });
 
 	const sessionFindScopeRef = useRef<HTMLDivElement | null>(null);
@@ -1668,7 +1668,7 @@ export function Chat({
 								</Fragment>
 							))}
 
-							{/* THE placeholder, ACTION-gated (owner, optimistic round
+							{/* THE placeholder, ACTION/STEP-gated (owner, optimistic round
 							    3, 2026-10-02): spinner + shimmered Thinking… from the
 							    instant of any action that produces tokens — send,
 							    answer, session start, reattach (status flips to
@@ -1677,7 +1677,10 @@ export function Chat({
 							    with the same look: an arrived-but-empty message renders
 							    the thinking ROW (view.ts projects one empty reasoning
 							    part), so submitted ⟺ placeholder and streaming ⟺ a
-							    rendered row, mutually exclusive by construction.
+							    rendered row, mutually exclusive by construction. A later
+							    provider step in the SAME run has no new action; turn_start's
+							    awaitingAssistant signal covers that between-step gap until
+							    its message_start lands.
 							    Protocol events (agent_start) apply nothing and release
 							    nothing — the placeholder covers the whole
 							    provider-connect gap. turnInFlight: the same state
@@ -1694,7 +1697,7 @@ export function Chat({
 									<Shimmer duration={1}>{copy.chat.compacting}</Shimmer>
 								</span>
 							)}
-							{(status === "submitted" || turnInFlight) && (
+							{(status === "submitted" || turnInFlight || (status === "streaming" && awaitingAssistant)) && (
 								<span className="flex items-center gap-2 font-ui text-xs font-medium uppercase tracking-wide text-muted-foreground">
 									<BrailleSpinner label={copy.chat.thinking} />
 									<Shimmer duration={1}>

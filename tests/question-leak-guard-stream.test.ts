@@ -56,7 +56,7 @@ function upstreamOf(value: AssistantMessage): StreamFunction {
 
 async function guarded(value: AssistantMessage) {
 	const events: AssistantMessageEvent[] = [];
-	for await (const event of questionLeakGuardStream(upstreamOf(value))({} as never, { messages: [] })) events.push(event);
+	for await (const event of questionLeakGuardStream(upstreamOf(value))({} as never, { messages: [] } as never)) events.push(event);
 	const done = events.at(-1) as Extract<AssistantMessageEvent, { type: "done" }>;
 	const shown = events.filter((event) => event.type === "text_delta").map((event) => (event as { delta: string }).delta).join("");
 	return { events, done, shown };

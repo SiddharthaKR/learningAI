@@ -768,6 +768,45 @@ describe("resumeStream (the reattach path)", () => {
 		assert.equal(m.getState().status, "ready");
 	});
 
+	it("a later model step exposes its waiting gap until the next assistant message arrives", async () => {
+		let releaseSecond!: () => void;
+		let finish!: () => void;
+		const secondGate = new Promise<void>((resolve) => (releaseSecond = resolve));
+		const finishGate = new Promise<void>((resolve) => (finish = resolve));
+		const first = assistantMsg("first", "First explanation.");
+		const body = new ReadableStream<Uint8Array>({
+			async start(controller) {
+				const enc = new TextEncoder();
+				controller.enqueue(enc.encode(sse(
+					{ type: "agent_start" },
+					{ type: "turn_start" },
+					{ type: "message_start", message: { ...first, content: [] } },
+					{ type: "message_end", message: first },
+					{ type: "turn_start" },
+				)));
+				await secondGate;
+				controller.enqueue(enc.encode(sse({ type: "message_start", message: { ...first, id: "second", content: [] } })));
+				await finishGate;
+				controller.enqueue(enc.encode(sse({ type: "agent_end", messages: [] }, "[DONE]")));
+				controller.close();
+			},
+		});
+		const m = model();
+		const consuming = m.consumeStream(new Response(body));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(m.getState().status, "streaming");
+		assert.equal(m.getState().awaitingAssistant, true, "turn_start marks the silent between-step wait");
+
+		releaseSecond();
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		assert.equal(m.getState().awaitingAssistant, false, "message_start hands the indicator to the live reasoning row");
+
+		finish();
+		await consuming;
+		assert.equal(m.getState().status, "ready");
+		assert.equal(m.getState().awaitingAssistant, false);
+	});
+
 	it("SESSION START SURVIVES A STOP() RACING THE SUBMIT (owner, 2026-10-10 — the dead-practice-start postmortem)", async () => {
 		// React StrictMode's simulated remount fires the unmount cleanup
 		// (~8ms in) while the ?prompt first send's POST is in flight — the

@@ -125,6 +125,7 @@ export function useChatSession({ chatId, initialMessages, initiallyInFlight }: U
 		messages: state.messages,
 		nativeMessages: state.nativeMessages,
 		status: state.status,
+		awaitingAssistant: state.awaitingAssistant,
 		error: state.error,
 		steerQueue: state.steerQueue,
 		send,

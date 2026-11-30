@@ -98,13 +98,17 @@ export function stripDuplicatedQuestionProse(message: AssistantMessage): Assista
 	}
 	if (!boundary) return message;
 
-	const content = message.content.flatMap((part, contentIndex) => {
-		if (part.type !== "text") return [part];
-		if (contentIndex < boundary!.contentIndex) return [part];
-		if (contentIndex > boundary!.contentIndex) return [];
-		const kept = part.text.slice(0, boundary!.textIndex).trimEnd();
-		return kept ? [{ ...part, text: kept }] : [];
-	});
+	const content: AssistantMessage["content"] = [];
+	for (let contentIndex = 0; contentIndex < message.content.length; contentIndex++) {
+		const part = message.content[contentIndex]!;
+		if (part.type !== "text" || contentIndex < boundary.contentIndex) {
+			content.push(part);
+			continue;
+		}
+		if (contentIndex > boundary.contentIndex) continue;
+		const kept = part.text.slice(0, boundary.textIndex).trimEnd();
+		if (kept) content.push({ ...part, text: kept });
+	}
 	return { ...message, content };
 }
 
@@ -137,7 +141,10 @@ function replay(output: ReturnType<typeof createAssistantMessageEventStream>, me
 	}
 	Object.assign(partial, message);
 	partial.content = [...message.content];
-	output.push({ type: "done", reason: message.stopReason, message: partial });
+	const reason = message.stopReason === "length" || message.stopReason === "toolUse" || message.stopReason === "deferred"
+		? message.stopReason
+		: "stop";
+	output.push({ type: "done", reason, message: partial });
 	output.end(partial);
 }
 
