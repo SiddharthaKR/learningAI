@@ -128,7 +128,7 @@
     "probing": "Probing",
     "probingShort": "Short",
     "probingLong": "Long",
-    "probingHint": "Short: up to 3 answers, then the lesson plan. Long: the tutor probes until it decides it knows enough."
+    "probingHint": "Short: up to 5 answers, then the lesson plan. Long: the tutor probes until it decides it knows enough."
   },
   "newSession": {
     "title": "New session",

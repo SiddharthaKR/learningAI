@@ -1,6 +1,6 @@
 /**
  * The Probing preference (owner, 2026-11-25): Short (default) ends probing
- * after 3 answers; Long lets the tutor decide. Stored like Reasoning: only
+ * after 5 answers; Long lets the tutor decide. Stored like Reasoning: only
  * the non-default "long" is written.
  */
 import assert from "node:assert/strict";

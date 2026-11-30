@@ -21,7 +21,7 @@ import { PROBE_DONE_ACK_TEXT } from "./contracts/probe.ts";
 import { QUESTION_TOOLS } from "./pending.ts";
 import { hasProbeDone, newHandoffMessage, newMessageId, type LhMarkerMessage, type LhMessage } from "./native-messages.ts";
 
-export const PROBE_SHORT_ANSWER_LIMIT = 3;
+export const PROBE_SHORT_ANSWER_LIMIT = 5;
 
 /** One learner answer during probing, in the shape the code hand-off needs. */
 export interface ProbingAnswer {
