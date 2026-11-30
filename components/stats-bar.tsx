@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDownIcon, CpuIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CpuIcon } from "lucide-react";
 import { contextWindow, sessionCost, turnCost, type ChatSettings, type KnowledgeSearchScope, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, prettyModel } from "@/components/usage-format";
 import { catalogLimits, useModelCatalog } from "@/components/model-picker";
 import { useI18n } from "@/components/i18n-provider";
 import { useServerCapabilities } from "@/components/server-capabilities";
 import { formatMessage } from "@/src/core";
+import { MenuShell } from "@/components/menu-shell";
 
 /**
  * The below-composer stats bar (wave 4 observability): the session's
@@ -54,27 +55,101 @@ export function KnowledgeScopeSelect({ settings, disabled, onChange }: {
  );
 }
 
+/** The new-session model menu's app-native rows. Kept pure so the row
+ *  hierarchy and selected-state semantics can be rendered in tests without
+ *  opening the portaled shell. */
+export function OfficeModelMenuList({ models, selected, label, onPick }: {
+ models: string[];
+ selected: string;
+ label: string;
+ onPick: (model: string) => void;
+}) {
+ return (
+  <div role="listbox" aria-label={label} className="flex flex-col gap-1">
+   {models.map((model) => {
+    const active = model === selected;
+    return (
+     <button
+      key={model}
+      type="button"
+      role="option"
+      aria-selected={active}
+      title={model}
+      onClick={() => onPick(model)}
+      className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 ${active ? "bg-accent/70 text-accent-foreground" : "text-card-foreground"}`}
+     >
+      <span className="min-w-0 truncate font-medium">{model}</span>
+      {active && <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" />}
+     </button>
+    );
+   })}
+  </div>
+ );
+}
+
 /** The new-session screen's model dropdown (model selection, owner 2026-11-27):
  *  the configured models by name, always shown — even with only one. */
 export function ModelSelect({ value, onChange }: { value: string; onChange: (model: string) => void }) {
  const copy = useI18n().activityUi;
  const { models } = useServerCapabilities();
+ const containerRef = useRef<HTMLDivElement>(null);
+ const [open, setOpen] = useState(false);
+ const selected = models.includes(value) ? value : (models[0] ?? "");
+
+ useEffect(() => {
+  if (!open) return;
+  const onPointerDown = (event: PointerEvent) => {
+   const target = event.target as Element;
+   if (target instanceof Element && target.closest("[data-lh-menu]")) return;
+   if (containerRef.current && !containerRef.current.contains(target)) setOpen(false);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+   if (event.key !== "Escape") return;
+   event.preventDefault();
+   event.stopPropagation();
+   setOpen(false);
+  };
+  document.addEventListener("pointerdown", onPointerDown);
+  document.addEventListener("keydown", onKeyDown);
+  return () => {
+   document.removeEventListener("pointerdown", onPointerDown);
+   document.removeEventListener("keydown", onKeyDown);
+  };
+ }, [open]);
+
  if (models.length === 0) return null;
- const selected = models.includes(value) ? value : models[0]!;
+
+ const pick = (model: string) => {
+  onChange(model);
+  setOpen(false);
+ };
  return (
-  <div className="relative flex h-8 min-w-0 max-w-full items-center" data-testid="model-select-control">
-   <CpuIcon aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
-   <select
+  <div ref={containerRef} className="relative flex h-8 min-w-0 max-w-full items-center" data-testid="model-select-control">
+   <button
+    type="button"
     aria-label={copy.model}
+    aria-haspopup="listbox"
+    aria-expanded={open}
     title={selected}
-    value={selected}
-    onChange={(event) => onChange(event.target.value)}
-    className="pointer-events-auto h-8 max-w-full cursor-pointer appearance-none rounded-lg border border-border bg-card/90 pl-8 pr-8 text-sm font-medium text-foreground shadow-sm transition-[background-color,border-color,box-shadow] hover:bg-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+    onClick={() => setOpen((current) => !current)}
+    className="pointer-events-auto flex h-8 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-card/90 px-2.5 text-sm font-medium text-foreground shadow-sm transition-[background-color,border-color,box-shadow] hover:bg-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     data-testid="model-select"
    >
-    {models.map((m) => <option key={m} value={m}>{m}</option>)}
-   </select>
-   <ChevronDownIcon aria-hidden className="pointer-events-none absolute right-2.5 size-3.5 text-muted-foreground" />
+    <CpuIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+    <span className="min-w-0 truncate">{selected}</span>
+    <ChevronDownIcon aria-hidden className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+   </button>
+   {open && (
+    <MenuShell
+     anchorRef={containerRef}
+     testid="new-session-model-menu"
+     preferredSide="up"
+     align="left"
+     menuClass="flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
+    >
+     <OfficeModelMenuList models={models} selected={selected} label={copy.model} onPick={pick} />
+    </MenuShell>
+   )}
   </div>
  );
 }

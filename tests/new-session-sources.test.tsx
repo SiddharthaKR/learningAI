@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { I18nProvider } from "../components/i18n-provider.tsx";
-import { StatsBar } from "../components/stats-bar.tsx";
+import { OfficeModelMenuList, StatsBar } from "../components/stats-bar.tsx";
 import { DraftShell, applyDraftSources, DRAFT_SOURCES_OFF } from "../components/new-session.tsx";
 import { ServerCapabilitiesProvider } from "../components/server-capabilities.tsx";
 import { catalogFor } from "../src/i18n/catalog.ts";
@@ -51,7 +51,9 @@ describe("new-session switches", () => {
 		assert.match(html, /data-testid="draft-control-row"/);
 		assert.match(html, /data-testid="model-select-control"/);
 		assert.match(html, /data-testid="model-select"/);
-		assert.match(html, /appearance-none/);
+		assert.match(html, /aria-haspopup="listbox"/);
+		assert.match(html, /aria-expanded="false"/);
+		assert.doesNotMatch(html, /<select[^>]*data-testid="model-select"/);
 		assert.match(html, /h-8/);
 		assert.match(html, /focus-visible:ring-2/);
 		const rowStart = html.indexOf('data-testid="draft-control-row"');
@@ -59,6 +61,24 @@ describe("new-session switches", () => {
 		const sources = html.indexOf('data-testid="session-source-controls"');
 		assert.ok(rowStart < model && model < sources, "model and sources share the draft row in reading order");
 		assert.match(html, /title="gemma4-12b-ctx32768"/);
+	});
+
+	it("renders the opened model list as styled app rows with an active check", () => {
+		const html = renderToStaticMarkup(
+			<OfficeModelMenuList
+				models={["gemma4-12b-ctx32768", "gpt-oss-20b"]}
+				selected="gpt-oss-20b"
+				label="Model"
+				onPick={() => {}}
+			/>,
+		);
+		assert.match(html, /role="listbox"/);
+		assert.equal((html.match(/role="option"/gu) ?? []).length, 2);
+		assert.equal((html.match(/aria-selected="true"/gu) ?? []).length, 1);
+		assert.match(html, /px-3 py-2/);
+		assert.match(html, /hover:bg-accent/);
+		assert.match(html, /gpt-oss-20b/);
+		assert.doesNotMatch(html, /<select/);
 	});
 });
 
