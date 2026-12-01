@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { StatsBar } from "../components/stats-bar.tsx";
+import { contextForSelectedModel, StatsBar } from "../components/stats-bar.tsx";
 import { catalogLimits } from "../components/model-picker.tsx";
 import type { ModelCatalogEntry, ModelCatalogResponse } from "../src/core/contracts.ts";
 import { prettyModel } from "../components/usage-format.ts";
@@ -146,5 +146,34 @@ describe("catalogLimits (the stats-bar live-limits join, pure)", () => {
 		const limits = catalogLimits(twin);
 		assert.equal(limits.get("openrouter:z-ai/glm-5.3-flash"), 1_048_576);
 		assert.equal(limits.get("zai:z-ai/glm-5.3-flash"), 200_000);
+	});
+});
+
+describe("contextForSelectedModel", () => {
+	const lastCall = { model: "office:old", usedTokens: 4_100, limit: 100_000 };
+	const limits = new Map([
+		["office:old", 100_000],
+		["office:new", 32_768],
+	]);
+
+	it("keeps last-call usage but switches the denominator to the selected model", () => {
+		assert.deepEqual(contextForSelectedModel(lastCall, "office:new", limits), {
+			model: "office:old",
+			usedTokens: 4_100,
+			limit: 32_768,
+		});
+	});
+
+	it("never shows the previous model's limit for a selected model missing from the catalog", () => {
+		assert.deepEqual(contextForSelectedModel(lastCall, "office:missing", limits), {
+			model: "office:old",
+			usedTokens: 4_100,
+			limit: null,
+		});
+	});
+
+	it("retains the last call's limit until the session selection resolves", () => {
+		assert.equal(contextForSelectedModel(lastCall, undefined, limits), lastCall);
+		assert.equal(contextForSelectedModel(null, "office:new", limits), null);
 	});
 });

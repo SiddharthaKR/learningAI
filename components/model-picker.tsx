@@ -94,7 +94,19 @@ export function catalogLimits(catalog: Pick<ModelCatalogResponse, "models">): Ma
  * changing the new-session default. Unpicked reads "—" (the
  * no-factory-fallback language: the UI never presents a default model).
  */
-export function ModelControl({ chatId, disabled = false, usedTokens }: { chatId?: string; disabled?: boolean; usedTokens?: number }) {
+export function ModelControl({
+	chatId,
+	disabled = false,
+	usedTokens,
+	onEffectiveModelChange,
+}: {
+	chatId?: string;
+	disabled?: boolean;
+	usedTokens?: number;
+	/** Reports the server-resolved selection so the context meter can pair
+	 *  its last-call usage with the model that will run the next turn. */
+	onEffectiveModelChange?: (modelKey: string | undefined) => void;
+}) {
 	const copy = useI18n().activityUi;
 	const { catalog, refresh } = useModelCatalog();
 	const [models, setModels] = useState<ModelsSettings | undefined>();
@@ -154,6 +166,10 @@ export function ModelControl({ chatId, disabled = false, usedTokens }: { chatId?
 	const entry = catalog?.models.find(
 		(m) => m.id === effectiveId && m.provider === effectiveProvider,
 	);
+	const effectiveModelKey = effectiveId && effectiveProvider ? `${effectiveProvider}:${effectiveId}` : undefined;
+	useEffect(() => {
+		onEffectiveModelChange?.(effectiveModelKey);
+	}, [effectiveModelKey, onEffectiveModelChange]);
 	const levels = entry?.supportedLevels ?? [];
 	// Legacy display (chunk 2 item 4, owner): a record with a model but no
 	// stored level shows the RESOLVED level — the ordering's first supported

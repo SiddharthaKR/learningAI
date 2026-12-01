@@ -158,6 +158,18 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
 /** A session's web/knowledge switch (or the knowledge scope). */
 export type SourceField = "webResearchEnabled" | "officeKnowledgeEnabled" | "knowledgeScope";
 
+/** The numerator is the last completed call's footprint; the denominator
+ * follows the model selected for the next call. Until that selection has
+ * resolved, retain the last call's own catalog limit. */
+export function contextForSelectedModel(
+	context: { model: string; usedTokens: number; limit: number | null } | null,
+	selectedModelKey: string | undefined,
+	limits: ReadonlyMap<string, number> | undefined,
+): { model: string; usedTokens: number; limit: number | null } | null {
+	if (!context || !selectedModelKey) return context;
+	return { ...context, limit: limits?.get(selectedModelKey) ?? null };
+}
+
 export function StatsBar({
 	turns,
 	dictationSlot,
@@ -233,13 +245,13 @@ export function StatsBar({
 	// IS the null path.
 	const { catalog } = useModelCatalog();
 	const limits = useMemo(() => (catalog ? catalogLimits(catalog) : undefined), [catalog]);
-	const ctx = contextWindow({ turns }, limits);
+	const [selectedModelKey, setSelectedModelKey] = useState<string>();
+	const ctx = contextForSelectedModel(contextWindow({ turns }, limits), selectedModelKey, limits);
 	const { cost, unpriced } = sessionCost({ turns });
 	// Honest cost: show dollars only when at least one turn priced;
 	// otherwise "—" (never a fake $0.0000).
 	const pricedCount = turns.length - unpriced;
 	const costLabel = pricedCount > 0 ? formatUsd(cost) : "—";
-	const lastModel = turns.at(-1)?.model;
  const [sessionSettings, setSessionSettings] = useState<ChatSettings | null>(null);
  const [saving, setSaving] = useState(false);
  const [settingError, setSettingError] = useState<string | null>(null);
@@ -414,7 +426,12 @@ export function StatsBar({
     </div>
    ) : chatId ? (
     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3">
-     <ModelControl chatId={chatId} disabled={modelSwitchDisabled} usedTokens={ctx?.usedTokens} />
+     <ModelControl
+		chatId={chatId}
+		disabled={modelSwitchDisabled}
+		usedTokens={ctx?.usedTokens}
+		onEffectiveModelChange={setSelectedModelKey}
+	 />
      {sourceControls}
     </div>
    ) : sourceControls}
