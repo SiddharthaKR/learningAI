@@ -23,9 +23,11 @@ process.env.NO_PROXY = `${process.env.NO_PROXY},10.0.0.187`;
 
 const { officeModels, officeModel, officeModelSpecFor, fixedOfficeModelSpec } = await import("../src/server/office-config.ts");
 const { POST } = await import("../app/api/chats/route.ts");
+const { PUT: PUT_SETTINGS } = await import("../app/api/chats/[id]/settings/route.ts");
 const { chatStore } = await import("./support/test-stores.ts");
 const { piEngineForSpec } = await import("../src/agent/models.ts");
 const { sessionModelSpec } = await import("../src/server/chat-handler.ts");
+const { beginTurn, endTurn } = await import("../src/server/turn-liveness.ts");
 const { newModelSwitchedMessage } = await import("../src/core/model-switch.ts");
 const { toLlmMessages } = await import("../src/core/native-messages.ts");
 const { projectView } = await import("../src/core/view.ts");
@@ -48,6 +50,14 @@ function post(body: Record<string, unknown>): Promise<Response> {
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ title: "teach me ohms law", ...body }),
 	}));
+}
+
+function putModel(id: string, model: string): Promise<Response> {
+	return PUT_SETTINGS(new Request(`http://test/api/chats/${id}/settings`, {
+		method: "PUT",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ model: { provider: "office", id: model } }),
+	}), { params: Promise.resolve({ id }) });
 }
 
 describe("officeModels", () => {
@@ -131,6 +141,34 @@ describe("POST /api/chats with a picked model", () => {
 	it("gives notes extraction (no chat) model 1", () => {
 		assert.deepEqual(sessionModelSpec(undefined, chatStore), fixedOfficeModelSpec());
 		assert.deepEqual(sessionModelSpec("src_notes", chatStore), fixedOfficeModelSpec());
+	});
+});
+
+describe("mid-session model selection", () => {
+	it("switches the stored engine for the next turn", async () => {
+		const { id } = await (await post({ model: MODEL_1 })).json() as { id: string };
+		const response = await putModel(id, "openai/gpt-oss-20b");
+		assert.equal(response.status, 200);
+		assert.deepEqual(chatStore.getChat(id)?.settings?.model, { provider: "office", id: "openai/gpt-oss-20b" });
+		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: "openai/gpt-oss-20b" });
+	});
+
+	it("rejects an unconfigured model without changing the session", async () => {
+		const { id } = await (await post({ model: MODEL_1 })).json() as { id: string };
+		const before = chatStore.getChat(id)?.settings;
+		assert.equal((await putModel(id, "not-configured")).status, 400);
+		assert.deepEqual(chatStore.getChat(id)?.settings, before);
+	});
+
+	it("refuses a switch while a response owns the session", async () => {
+		const { id } = await (await post({ model: MODEL_1 })).json() as { id: string };
+		assert.equal(beginTurn(id), true);
+		try {
+			assert.equal((await putModel(id, "openai/gpt-oss-20b")).status, 409);
+			assert.deepEqual(chatStore.getChat(id)?.settings?.model, { provider: "office", id: MODEL_1 });
+		} finally {
+			endTurn(id);
+		}
 	});
 });
 

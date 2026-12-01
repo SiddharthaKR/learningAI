@@ -169,6 +169,10 @@
     "thinking": "考え中",
     "planRejected": "プランが却下されました",
     "retryingPlan": "プランを再試行中",
+    "planReady": "プランの準備ができました",
+    "planReadyHint": "内容を確認し、準備ができたら授業を始めてください。",
+    "startLesson": "授業を始める",
+    "startLessonMessage": "授業を始めてください。",
     "askOrNext": "質問を入力するか、Enterキーで次の問題へ進みます。",
     "contextCompacted": "履歴を整理しました",
     "historyCompacted": "履歴を整理済み",
@@ -491,6 +495,7 @@
     "knowledgeScopePersonal": "個人のみ",
     "loadControlsError": "セッション設定を読み込めませんでした。",
     "saveControlsError": "セッション設定を保存できませんでした。",
+    "modelContextWarning": "{model} の上限は {limit} ですが、このセッションの直近の呼び出しでは {used} を使用しています。次の返信前に履歴の整理が必要になる場合があります。それでも切り替えますか？",
     "enableWebSearch": "ウェブ検索を有効にする"
   },
   "graphUi": {

@@ -45,6 +45,7 @@ import {
 	type ModelSlotName,
 } from "@/src/core";
 import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
+import { PlanReady } from "@/components/plan-ready";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
 import { MermaidOverlay, SessionMermaidContext } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
@@ -604,6 +605,15 @@ export function Chat({
 	// color-coded dotted divider at each boundary; the header chip reads the
 	// session's current phase.
 	const phases = useMemo(() => phaseTimeline(messages), [messages]);
+	const latestPlanBlockId = useMemo(() => {
+		for (let mi = messages.length - 1; mi >= 0; mi--) {
+			const parts = messages[mi]?.parts ?? [];
+			for (let pi = parts.length - 1; pi >= 0; pi--) {
+				if (parts[pi]?.type === "data-plan-block") return parts[pi]?.id;
+			}
+		}
+		return undefined;
+	}, [messages]);
 
 	const [text, setText] = useState("");
 	const [composerImages, setComposerImages] = useState<import("@/components/composer").ComposerImage[]>([]);
@@ -1601,11 +1611,18 @@ export function Chat({
 														// The plan in the chat (wave 4): a frozen snapshot
 														// block — rendered as carried, never re-derived.
 														return (
-															<PlanBlock
-																key={pi}
-																data={part.data as PlanBlockData}
-																onOpen={() => setPlanOpen(true)}
-															/>
+															<Fragment key={pi}>
+																<PlanBlock
+																	data={part.data as PlanBlockData}
+																	onOpen={() => setPlanOpen(true)}
+																/>
+																{part.id === latestPlanBlockId && phases.at(-1) === "plan" && (
+																	<PlanReady
+																		disabled={busy || compacting}
+																		onStart={() => void send({ type: "text", text: copy.chat.startLessonMessage })}
+																	/>
+																)}
+															</Fragment>
 														);
 													case "tool-plan_init":
 														// A rejected plan (cycle, unparseable line) comes back as a
@@ -1734,6 +1751,7 @@ export function Chat({
 					pending={pending}
 					practice={activeProblem}
 					compactionRunning={compacting}
+					modelSwitchDisabled={busy || compacting}
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
 					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
@@ -1936,6 +1954,7 @@ function DockOverlay({
 	pending,
 	practice,
 	compactionRunning,
+	modelSwitchDisabled,
 	onSubmitThinking,
 	requiresReveal,
 	readingThinking,
@@ -1957,6 +1976,8 @@ function DockOverlay({
 	/** Compaction running for this chat (round 14) — the docks' submit
 	 *  affordance gate (the server's registry is the real one). */
 	compactionRunning: boolean;
+	/** The conversation engine is owned by live work and cannot change yet. */
+	modelSwitchDisabled: boolean;
 	/** The ACTIVE practice problem (practice sessions, 2026-10-04):
 	 *  {toolCallId, input} — dock ownership exactly like a pending
 	 *  question (the composer is replaced); null in teaching sessions. */
@@ -2448,6 +2469,7 @@ function DockOverlay({
 						turns={turns}
 						dictationSlot={dictationSlot}
 						chatId={chatId}
+						modelSwitchDisabled={modelSwitchDisabled}
 					/>
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's

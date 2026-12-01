@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronDownIcon, CpuIcon } from "lucide-react";
 import { contextWindow, sessionCost, turnCost, type ChatSettings, type KnowledgeSearchScope, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, prettyModel } from "@/components/usage-format";
-import { catalogLimits, useModelCatalog } from "@/components/model-picker";
+import { catalogLimits, ModelControl, useModelCatalog } from "@/components/model-picker";
 import { useI18n } from "@/components/i18n-provider";
 import { useServerCapabilities } from "@/components/server-capabilities";
 import { formatMessage } from "@/src/core";
@@ -166,6 +166,7 @@ export function StatsBar({
 	webMode: webModeProp,
 	draftSources,
 	draftModel,
+	modelSwitchDisabled = false,
 }: {
 	turns: TurnUsage[];
 	/** The bound session (per-session models, owner 2026-09-28): present
@@ -189,6 +190,8 @@ export function StatsBar({
 	draftSources?: { settings: ChatSettings; onChange: (field: SourceField, value: boolean | KnowledgeSearchScope) => void };
 	/** The new-session screen's model choice, sent when the session is created. */
 	draftModel?: { value: string; onChange: (model: string) => void };
+	/** A live response owns its engine; switching is allowed only between turns. */
+	modelSwitchDisabled?: boolean;
 }) {
 	const copy = useI18n().activityUi;
 	// The web switch says "Enable web search" when the server has a search provider,
@@ -407,6 +410,11 @@ export function StatsBar({
    {!chatId && (draftModel || draftSources) ? (
     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-2" data-testid="draft-control-row">
      {draftModel && <ModelSelect value={draftModel.value} onChange={draftModel.onChange} />}
+     {sourceControls}
+    </div>
+   ) : chatId ? (
+    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-3">
+     <ModelControl chatId={chatId} disabled={modelSwitchDisabled} usedTokens={ctx?.usedTokens} />
      {sourceControls}
     </div>
    ) : sourceControls}

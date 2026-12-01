@@ -169,6 +169,10 @@
     "thinking": "Thinking",
     "planRejected": "Plan rejected",
     "retryingPlan": "Retrying plan",
+    "planReady": "Plan ready",
+    "planReadyHint": "Review the map, then continue when you are ready.",
+    "startLesson": "Start lesson",
+    "startLessonMessage": "Start the lesson.",
     "askOrNext": "Ask anything, or press Enter for the next one.",
     "contextCompacted": "Context compacted",
     "historyCompacted": "History compacted",
@@ -491,6 +495,7 @@
     "knowledgeScopePersonal": "Personal only",
     "loadControlsError": "Session controls could not be loaded.",
     "saveControlsError": "Could not save session controls.",
+    "modelContextWarning": "{model} supports {limit}, but this session's latest call used {used}. The app may need to compact the session before the next reply. Switch anyway?",
     "enableWebSearch": "Enable web search"
   },
   "graphUi": {

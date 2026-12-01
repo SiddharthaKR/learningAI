@@ -27,6 +27,17 @@ function turn(over: Partial<TurnUsage> = {}): TurnUsage {
 }
 
 describe("stats bar", () => {
+	it("shows the per-session model controls and disables them during a live response", () => {
+		const ready = renderToStaticMarkup(<StatsBar turns={[]} chatId="chat_model" />);
+		assert.match(ready, /data-testid="stats-model"/);
+		assert.match(ready, /data-testid="stats-thinking"/);
+		assert.doesNotMatch(ready, /data-testid="stats-model"[^>]*disabled=""/);
+
+		const busy = renderToStaticMarkup(<StatsBar turns={[]} chatId="chat_model" modelSwitchDisabled />);
+		assert.match(busy, /data-testid="stats-model"[^>]*disabled=""/);
+		assert.match(busy, /data-testid="stats-thinking"[^>]*disabled=""/);
+	});
+
 	it("renders NOTHING on the left when there are no turns yet (owner, wave 7 sweep)", () => {
 		const html = renderToStaticMarkup(
 			<StatsBar turns={[]} />,

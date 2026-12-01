@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { prettyModel } from "@/components/usage-format";
+import { formatTokens, prettyModel } from "@/components/usage-format";
+import { useI18n } from "@/components/i18n-provider";
+import { formatMessage } from "@/src/core";
 import { ModelMenuList, ThinkingMenuList } from "@/components/settings/model-menu";
 import { composeSlotModel } from "@/components/settings/agent-section";
 import { MenuShell } from "@/components/menu-shell";
@@ -92,7 +94,8 @@ export function catalogLimits(catalog: Pick<ModelCatalogResponse, "models">): Ma
  * changing the new-session default. Unpicked reads "—" (the
  * no-factory-fallback language: the UI never presents a default model).
  */
-export function ModelControl({ chatId }: { chatId?: string }) {
+export function ModelControl({ chatId, disabled = false, usedTokens }: { chatId?: string; disabled?: boolean; usedTokens?: number }) {
+	const copy = useI18n().activityUi;
 	const { catalog, refresh } = useModelCatalog();
 	const [models, setModels] = useState<ModelsSettings | undefined>();
 	const [session, setSession] = useState<ChatSettings | undefined>();
@@ -275,13 +278,14 @@ export function ModelControl({ chatId }: { chatId?: string }) {
 	// tab-focus. Both work from any focus, including mid-typing.
 	useEffect(() => {
 		const onOpenPicker = () => {
+			if (disabled) return;
 			setOpen("model");
 			setError(null);
 			refresh(); // mid-session key changes widen the menu (cache fix)
 		};
 		window.addEventListener("lh:kbd-open-model-picker", onOpenPicker);
 		return () => window.removeEventListener("lh:kbd-open-model-picker", onOpenPicker);
-	}, [refresh]);
+	}, [disabled, refresh]);
 
 	useEffect(() => {
 		const onCycleThinking = () => {
@@ -299,6 +303,16 @@ export function ModelControl({ chatId }: { chatId?: string }) {
 	// thinking level only when the new model supports it — otherwise
 	// drop it (a carry-over would 400 at the server's catalog gate).
 	const pickModel = (m: ModelCatalogEntry) => {
+		if (disabled) return;
+		if (
+			usedTokens !== undefined &&
+			usedTokens > m.contextWindow &&
+			!window.confirm(formatMessage(copy.modelContextWarning, {
+				model: prettyModel(m.id),
+				used: formatTokens(usedTokens),
+				limit: formatTokens(m.contextWindow),
+			}))
+		) return;
 		// Auto-populate (chunk 2, owner: "populate everywhere"): a fresh pick
 		// ALWAYS writes a level — the STORED one rides as-is (the write clamps
 		// server-side when the new model doesn't support it; the signal
@@ -315,6 +329,7 @@ export function ModelControl({ chatId }: { chatId?: string }) {
 	// path above): the cached list shows instantly, the fresh federation
 	// swaps in when it lands.
 	const openMenu = (kind: "model" | "thinking") => {
+		if (disabled) return;
 		setOpen((o) => (o === kind ? null : kind));
 		setError(null);
 		if (kind === "model") refresh();
@@ -333,13 +348,14 @@ export function ModelControl({ chatId }: { chatId?: string }) {
 				<button
 				type="button"
 				data-testid="stats-model"
+				disabled={disabled}
 				onClick={() => openMenu("model")}
 				aria-expanded={open === "model"}
 				// Chrome look (owner, fix wave round 3): matches the graph
 				// view's floating top-right buttons (import notes, gear,
 				// coverage) — blurred, fuller opacity, shadowed — so the
 				// graph no longer bleeds through these pills.
-				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted"
+				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				<span className="text-card-foreground">{effectiveId ? prettyModel(effectiveId) : "—"}</span>
 				<span aria-hidden className="text-xs text-muted-foreground">▾</span>
@@ -356,6 +372,7 @@ export function ModelControl({ chatId }: { chatId?: string }) {
 				<button
 				type="button"
 				data-testid="stats-thinking"
+				disabled={disabled}
 				onClick={() => {
 					// No model picked → nothing to set a level FOR: the click
 					// is a no-op, never an empty menu.
@@ -367,7 +384,7 @@ export function ModelControl({ chatId }: { chatId?: string }) {
 				// view's floating top-right buttons (import notes, gear,
 				// coverage) — blurred, fuller opacity, shadowed — so the
 				// graph no longer bleeds through these pills.
-				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted"
+				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
 			>
 				{/* Just the level — the button reads like the model button reads
 				   the model name (owner, stats-control round 1). */}

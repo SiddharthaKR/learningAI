@@ -1,23 +1,40 @@
 import { withOfficeUser } from "@/src/server";
-import { getChat, parseSettingsBody, stores } from "@/src/server";
+import { clampChatLevel, getChat, isTurnRunning, parseSettingsBody, stores, validateChatSettings } from "@/src/server";
 import { emit } from "@/src/core";
 
-/** Owner-scoped office controls, replace-whole: absent flags mean OFF.
- * Agent composition adopts the persisted controls on the next run.
- * Model/provider/thinking choices belong to the fixed server configuration. */
+/** Owner-scoped session settings. Source controls keep their replace-whole
+ * semantics (absent flags mean OFF); model/thinking updates are independent
+ * and take effect on the next turn. */
 async function PUTImpl(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
+	const chat = getChat(id);
+	if (!chat) return Response.json({ error: "Not found" }, { status: 404 });
 
 	const body = await req.json().catch(() => null);
-	if (body && typeof body === "object" && "model" in body) return Response.json({ error: "Models are managed by the server environment" }, { status: 403 });
 	const parsed = parseSettingsBody(body);
 	if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
 
-	for (const field of Object.keys(body)) {
-		if (field !== "webResearchEnabled" && field !== "officeKnowledgeEnabled" && field !== "knowledgeScope") {
+	for (const field of Object.keys(body as Record<string, unknown>)) {
+		if (!["model", "thinkingLevel", "webResearchEnabled", "officeKnowledgeEnabled", "knowledgeScope"].includes(field)) {
 			return Response.json({ error: `Unsupported session setting: ${field}` }, { status: 400 });
 		}
+	}
+	const raw = body as Record<string, unknown>;
+	const changesModel = "model" in raw || "thinkingLevel" in raw;
+	if (changesModel && isTurnRunning(id)) {
+		return Response.json({ error: "Wait for the current response to finish before changing models" }, { status: 409 });
+	}
+	if (changesModel) {
+		const candidate = clampChatLevel({
+			...(chat.settings ?? {}),
+			...(parsed.settings.model ? { model: parsed.settings.model } : {}),
+			...(parsed.settings.thinkingLevel !== undefined ? { thinkingLevel: parsed.settings.thinkingLevel } : {}),
+		}, null);
+		const verdict = validateChatSettings(candidate);
+		if (!verdict.ok) return Response.json({ error: verdict.error }, { status: 400 });
+		stores.chatStore.saveSettings(id, candidate);
+		emit("record-changed", { chatId: id });
+		return Response.json({ settings: candidate });
 	}
 
 	// The settings and neutral history marker share one durable publication.

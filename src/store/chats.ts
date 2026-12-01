@@ -207,6 +207,8 @@ function saveSessionControls(id: string, settings: SessionControls): { settings:
 	if (scopeFrom !== scopeTo) changes.push({ field: "knowledgeScope", from: scopeFrom, to: scopeTo });
 	if (changes.length === 0) return { settings, changed: false };
 	record.settings = {
+		...(record.settings?.model ? { model: record.settings.model } : {}),
+		...(record.settings?.thinkingLevel !== undefined ? { thinkingLevel: record.settings.thinkingLevel } : {}),
 		webResearchEnabled: settings.webResearchEnabled,
 		officeKnowledgeEnabled: settings.officeKnowledgeEnabled,
 		...(scopeTo !== "all" ? { knowledgeScope: scopeTo } : {}),

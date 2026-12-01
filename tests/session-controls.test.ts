@@ -74,19 +74,23 @@ it("treats absent flags as OFF and an explicit OFF PUT as no semantic change", a
   } finally { off(); }
 });
 
-it("leaves a server-stamped model pin untouched on no-op, then normalizes settings on the first controls change", async () => {
+it("preserves a server-stamped model pin through source-control changes", async () => {
   const chat = chatStore.createChat("Server-stamped settings");
   chatStore.saveSettings(chat.id, { model: { provider: "office", id: "test-model" } });
   const before = fs.readFileSync(recordFile(chat.id), "utf8");
   const unchanged = await put(chat.id, {});
-  assert.deepEqual((await unchanged.json()).settings, { webResearchEnabled: false, officeKnowledgeEnabled: false });
+	assert.deepEqual((await unchanged.json()).settings, { webResearchEnabled: false, officeKnowledgeEnabled: false });
   assert.equal(fs.readFileSync(recordFile(chat.id), "utf8"), before);
   await put(chat.id, { webResearchEnabled: true });
-  assert.deepEqual(chatStore.getChat(chat.id)!.settings, { webResearchEnabled: true, officeKnowledgeEnabled: false });
+	assert.deepEqual(chatStore.getChat(chat.id)!.settings, {
+		model: { provider: "office", id: "test-model" },
+		webResearchEnabled: true,
+		officeKnowledgeEnabled: false,
+	});
   assert.equal(markers(chatStore, chat.id).length, 1);
 });
 
-it("rejects invalid controls, model/provider/thinking overrides, and unknown fields without publication", async () => {
+it("rejects invalid controls, invalid model overrides, and unknown fields without publication", async () => {
   const chat = chatStore.createChat("Validation");
   const before = fs.readFileSync(recordFile(chat.id), "utf8");
   const events: unknown[] = [];
@@ -94,7 +98,7 @@ it("rejects invalid controls, model/provider/thinking overrides, and unknown fie
   try {
     for (const body of [null, [], { webResearchEnabled: "true" }, { officeKnowledgeEnabled: 1 },
       { webResearchEnabled: null }, { officeKnowledgeEnabled: {} }, { model: { provider: "x", id: "y" } },
-      { provider: "x" }, { thinkingLevel: "high" }, { knowledgeUsed: false }, { other: true }]) {
+      { provider: "x" }, { knowledgeUsed: false }, { other: true }]) {
       const response = await put(chat.id, body);
       assert.ok(response.status === 400 || response.status === 403, JSON.stringify(body));
       assert.equal(fs.readFileSync(recordFile(chat.id), "utf8"), before);
