@@ -11,7 +11,7 @@ import React from "react";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Composer, enterAction } from "../components/composer.tsx";
+import { Composer, enterAction, isComposerFileDrag } from "../components/composer.tsx";
 
 function render(
 	opts: { busy?: boolean; canSend?: boolean; placeholder?: string; nextProblem?: boolean } = {},
@@ -42,6 +42,16 @@ describe("Composer", () => {
 		assert.match(html, /accept="image\/png,image\/jpeg,image\/webp,\.pdf,\.pptx,\.docx"/);
 		assert.match(html, /value="chat" selected="">This chat only/);
 		assert.match(html, /Shared Knowledge \(all signed-in users\)/);
+	});
+	it("limits the file drop target to the textarea lane", () => {
+		const html = renderToStaticMarkup(<Composer
+			busy={false} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} canSend
+			images={[]} onImagesChange={() => {}}
+			documents={[]} onDocumentsChange={() => {}}
+		/>);
+		assert.equal((html.match(/data-testid="composer-drop-zone"/g) ?? []).length, 1);
+		assert.match(html, /data-testid="composer-drop-zone"[^>]*><textarea/);
+		assert.ok(!html.includes("Drop files to attach"), "the overlay stays hidden until a file enters");
 	});
 	it("chat placeholder + send button", () => {
 		const html = render();
@@ -92,6 +102,14 @@ describe("Composer", () => {
 		const html = render({ busy: true, canSend: false, nextProblem: true });
 		assert.ok(html.includes('aria-label="Stop"'), "stop wins the empty lane mid-turn");
 		assert.ok(!html.includes('data-testid="next-problem-button"'), "no next morph mid-turn");
+	});
+});
+
+describe("isComposerFileDrag", () => {
+	it("accepts OS file drags without intercepting ordinary text drags", () => {
+		assert.equal(isComposerFileDrag(["Files"]), true);
+		assert.equal(isComposerFileDrag(["text/plain"]), false);
+		assert.equal(isComposerFileDrag([]), false);
 	});
 });
 

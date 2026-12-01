@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef as useReactRef } from "react";
+import { useRef as useReactRef, useState } from "react";
 import { ArrowRightIcon, ChevronDownIcon, CornerDownLeftIcon, FileTextIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
 import type { AttachmentDestination, ChatDocument } from "./chat-attachments";
 import { cn } from "@/lib/utils";
@@ -47,6 +47,11 @@ export function enterAction(state: {
 }
 
 const ACCEPTED_IMAGE_TYPES = "image/png,image/jpeg,image/webp";
+
+/** File-only drag detection keeps ordinary text dragging/selecting native. */
+export function isComposerFileDrag(types: ArrayLike<string>): boolean {
+	return Array.from(types).includes("Files");
+}
 
 export function Composer({
 	busy,
@@ -107,9 +112,9 @@ export function Composer({
 	const copy = useI18n();
 	const pictures = usePictureReading();
 	const fileInputRef = useReactRef<HTMLInputElement | null>(null);
-	const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-		const files = Array.from(e.target.files ?? []);
-		e.target.value = "";
+	const dragDepthRef = useReactRef(0);
+	const [fileDragActive, setFileDragActive] = useState(false);
+	const addFiles = async (files: File[]) => {
 		const selectedDocuments = files.filter((file) => /\.(pdf|pptx|docx)$/i.test(file.name));
 		// Each file starts from the user's remembered choice (only when the server can read pictures).
 		if (selectedDocuments.length) onDocumentsChange?.([...(documents ?? []), ...selectedDocuments.map((file): ChatDocument => ({ file, destination: "chat", ...(pictures.available && pictures.enabled ? { readImages: true } : {}) }))]);
@@ -125,6 +130,11 @@ export function Composer({
 			reader.readAsDataURL(file);
 		})));
 		if (loaded.length) onImagesChange?.([...(images ?? []), ...loaded.filter((image) => image !== null)]);
+	};
+	const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+		const files = Array.from(e.target.files ?? []);
+		e.target.value = "";
+		void addFiles(files);
 	};
 	const act = () => {
 		const action = enterAction({ busy, canSend, nextProblem });
@@ -238,11 +248,47 @@ export function Composer({
 						</button>
 					</>
 				)}
-				<textarea
-				ref={inputRef}
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-				onKeyDown={(e) => {
+				<div
+					data-testid="composer-drop-zone"
+					className={cn(
+						"relative min-w-0 flex-1 rounded-[10px] transition-colors",
+						fileDragActive && "bg-primary/10 ring-2 ring-primary/60 ring-inset",
+					)}
+					onDragEnter={(event) => {
+						if (!isComposerFileDrag(event.dataTransfer.types)) return;
+						event.preventDefault();
+						event.stopPropagation();
+						if (uploading || !onImagesChange) return;
+						dragDepthRef.current += 1;
+						setFileDragActive(true);
+					}}
+					onDragOver={(event) => {
+						if (!isComposerFileDrag(event.dataTransfer.types)) return;
+						event.preventDefault();
+						event.stopPropagation();
+						event.dataTransfer.dropEffect = uploading || !onImagesChange ? "none" : "copy";
+					}}
+					onDragLeave={(event) => {
+						if (!isComposerFileDrag(event.dataTransfer.types) || uploading || !onImagesChange) return;
+						event.preventDefault();
+						event.stopPropagation();
+						dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+						if (dragDepthRef.current === 0) setFileDragActive(false);
+					}}
+					onDrop={(event) => {
+						if (!isComposerFileDrag(event.dataTransfer.types)) return;
+						event.preventDefault();
+						event.stopPropagation();
+						dragDepthRef.current = 0;
+						setFileDragActive(false);
+						if (!uploading && onImagesChange) void addFiles(Array.from(event.dataTransfer.files));
+					}}
+				>
+					<textarea
+					ref={inputRef}
+					value={value}
+					onChange={(e) => onChange(e.target.value)}
+					onKeyDown={(e) => {
 					// Esc ends dictation before anything else Esc might someday mean
 					// here (the dictate decisions: click-again or Esc to stop).
 					// stopPropagation claims the Esc (keyboard wave A): the
@@ -261,11 +307,17 @@ export function Composer({
 						act();
 					}
 				}}
-				placeholder={placeholder ?? copy.composer.sessionPlaceholder}
-				autoFocus={autoFocus}
-				rows={1}
-				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
-			/>
+					placeholder={placeholder ?? copy.composer.sessionPlaceholder}
+					autoFocus={autoFocus}
+					rows={1}
+					className="field-sizing-content lh-input block max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+				/>
+					{fileDragActive && (
+						<div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center rounded-[10px] bg-background/80 px-3 text-center font-ui text-xs font-medium text-foreground backdrop-blur-sm">
+							{copy.composer.dropFiles}
+						</div>
+					)}
+				</div>
 			{/* The button follows the text (owner report 2026-10-03): while
 				 a turn runs WITH text typed it stays the SEND affordance
 				 (click = steer — steering must be clickable, not Enter-only);

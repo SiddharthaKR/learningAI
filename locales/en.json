@@ -192,6 +192,7 @@
     "pickNodes": "Pick nodes",
     "clear": "Clear",
     "attachFiles": "Attach files",
+    "dropFiles": "Drop files to attach",
     "attachmentDestination": "Save document to",
     "chatOnly": "This chat only",
     "personalKnowledge": "My Knowledge",

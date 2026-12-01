@@ -35,6 +35,10 @@ describe("in-session strings follow the UI language", () => {
 			assert.ok(html.includes(`placeholder="${copy.composer.sessionPlaceholder}"`), copy.composer.sessionPlaceholder);
 		});
 
+		it(`composer file-drop instruction in ${language}`, () => {
+			assert.ok(copy.composer.dropFiles.length > 0);
+		});
+
 		it(`quiz confidence label in ${language}`, () => {
 			const html = renderToStaticMarkup(
 				<I18nProvider language={language}>
@@ -48,6 +52,7 @@ describe("in-session strings follow the UI language", () => {
 	it("Japanese wording is the approved set", () => {
 		const ja = catalogFor("ja");
 		assert.equal(ja.composer.sessionPlaceholder, "質問・回答・指示を入力…");
+		assert.equal(ja.composer.dropFiles, "ファイルをドロップして添付");
 		assert.equal(ja.learning.confidenceShort, "確信度");
 		assert.equal(ja.chat.retryingTool, "再試行中…");
 		assert.equal(catalogFor("en").chat.retryingTool, "Retrying…");

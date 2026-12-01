@@ -192,6 +192,7 @@
     "pickNodes": "ノードを選択",
     "clear": "クリア",
     "attachFiles": "ファイルを添付",
+    "dropFiles": "ファイルをドロップして添付",
     "attachmentDestination": "文書の保存先",
     "chatOnly": "このチャットのみ",
     "personalKnowledge": "自分のナレッジ",
