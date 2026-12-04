@@ -39,6 +39,8 @@
     "sectionNotFound": "このセクションは見つかりません。",
     "sectionTruncated": "最初の12,000文字を表示しています。",
     "closePanel": "閉じる",
+    "resizePanel": "パネルの幅を変更",
+    "resizeFind": "検索エリアの高さを変更",
     "citationPage": "{n} ページ",
     "citationSlide": "スライド {n}",
     "citationLines": "{from}–{to} 行",
@@ -80,6 +82,7 @@
   "sidebar": {
     "open": "サイドバーを開く",
     "close": "サイドバーを閉じる",
+    "resize": "サイドバーの幅を変更",
     "home": "ホーム",
     "teaching": "学習",
     "practice": "練習",
@@ -600,6 +603,7 @@
     "baseRingRadius": "基準リング半径",
     "sessions": "セッション",
     "noSessions": "記録されたセッションはありません。",
+    "droppedWhilePolishing": "整理で除いたもの（{count}）",
     "viewGraph": "グラフ表示",
     "viewTable": "テーブル表示",
     "statement": "記述",
@@ -710,7 +714,18 @@
   },
   "notesImport": {
     "invalidResponse": "取り込み結果の形式が正しくありません。ファイルを再試行してください。",
-    "requestFailed": "取り込みリクエストに失敗しました（HTTP {status}）{detail}。ファイルを再試行してください。"
+    "requestFailed": "取り込みリクエストに失敗しました（HTTP {status}）{detail}。ファイルを再試行してください。",
+    "dialogTitle": "ノートを取り込む",
+    "tabFiles": "ファイル",
+    "tabPaste": "テキストを貼り付け",
+    "chooseFiles": "ファイルを選択…",
+    "filesHint": "Markdown またはテキストファイル。各ファイルはグラフ内のつながったアイデアになります。",
+    "pasteTitle": "タイトル",
+    "pasteTitlePlaceholder": "例: ツールチェーンのインストール",
+    "pasteText": "テキスト",
+    "pasteTextPlaceholder": "チャット、メモ、実行したコマンドを貼り付け…",
+    "addToGraph": "グラフに追加",
+    "close": "閉じる"
   },
   "admin": {
     "title": "管理",

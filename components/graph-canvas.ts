@@ -308,6 +308,43 @@ const DRAG_ALPHA_TARGET = 0.3; // d3-drag's own reheat constant
 const SIM_SETTLE_ALPHA = 0.005; // below this, the sim counts as settled
 const COMMIT_DEBOUNCE_MS = 250; // settle → ledger PUT delay (new drags cancel)
 
+/** Open settle (owner, 2026-12-04): on the first data the graph springs
+ *  into place instead of appearing frozen. Nodes start pulled this far
+ *  toward the center and the sim relaxes them back out (~1.5 s at the
+ *  live decay). Never committed — saved positions change only on drag. */
+export const OPEN_SETTLE_PULL = 0.7;
+const OPEN_SETTLE_ALPHA = 0.5;
+
+/** Drag springs (owner, 2026-12-04): while a node is held, links touching
+ *  it are at least this stiff so its neighbours visibly trail it. ≤ 1
+ *  keeps d3's link force stable; released, links go back to normal. */
+export const DRAG_LINK_STRENGTH = 0.7;
+
+type LinkStrengthFn = (l: SimulationLinkDatum<LayoutNode>, i: number, links: SimulationLinkDatum<LayoutNode>[]) => number;
+/** The slice of d3's forceLink the drag springs use. */
+interface ForceLinkLike {
+	strength(): LinkStrengthFn;
+	strength(fn: LinkStrengthFn): unknown;
+}
+
+function prefersReducedMotion(): boolean {
+	return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Pull every point toward `center` by `factor` (1 = unchanged), in place. */
+export function contractToward(nodes: { x: number; y: number }[], center: Pt, factor: number): void {
+	for (const n of nodes) {
+		n.x = center.x + (n.x - center.x) * factor;
+		n.y = center.y + (n.y - center.y) * factor;
+	}
+}
+
+/** A link's strength while a node is dragged: links touching it are at
+ *  least DRAG_LINK_STRENGTH; an already-stiffer link is never weakened. */
+export function dragLinkStrength(base: number, touchesDragged: boolean): number {
+	return touchesDragged ? Math.max(base, DRAG_LINK_STRENGTH) : base;
+}
+
 /** Cluster region styling — a low-res world-space SPLAT bitmap (the
  *  density-field technique, Canvas-2D edition): every member node paints
  *  a soft radial-gradient disc and every intra-cluster edge a round-cap
@@ -613,6 +650,12 @@ export class GraphCanvasRenderer {
 	private dragOrigin: Pt | null = null;
 	private simMoved = false; // any real movement since the last commit
 	private commitTimer: ReturnType<typeof setTimeout> | null = null;
+	/** The first data has sprung into place (open settle runs once). */
+	private openSettled = false;
+	/** True while the open settle runs: its rest state is not committed. */
+	private openSettling = false;
+	/** The link force's own strength accessor, restored after a drag. */
+	private baseLinkStrength: ((l: SimulationLinkDatum<LayoutNode>, i: number, links: SimulationLinkDatum<LayoutNode>[]) => number) | null = null;
 
 	private frameId: number | null = null;
 	private dirty = true;
@@ -798,7 +841,21 @@ export class GraphCanvasRenderer {
 		this.dragId = null;
 		this.simMoved = false;
 		this.simCenter = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+		this.openSettling = false;
+		// Open settle: the first non-empty data only, never on a refetch;
+		// skipped when the layout is locked or the viewer asks for less motion.
+		if (!this.openSettled && data.nodes.length > 0) {
+			this.openSettled = true;
+			if (!this.lockLayout && !prefersReducedMotion()) {
+				contractToward(data.nodes, this.simCenter, OPEN_SETTLE_PULL);
+				this.openSettling = true;
+			}
+		}
 		this.buildSim();
+		if (this.openSettling && this.sim) {
+			this.sim.alpha(OPEN_SETTLE_ALPHA);
+			this.simActive = true;
+		}
 		this.geoVersion++; // new data → rebuild world geometry
 		this.markDirty();
 	}
@@ -982,6 +1039,9 @@ export class GraphCanvasRenderer {
 					}
 					this.sim?.alphaTarget(DRAG_ALPHA_TARGET);
 					this.simActive = true;
+					// A drag during the open settle makes this a real layout change.
+					this.openSettling = false;
+					this.stiffenLinksAround(this.dragId);
 					this.markDirty();
 				}
 				const { x: tx, y: ty, k } = this.transform;
@@ -1048,6 +1108,7 @@ export class GraphCanvasRenderer {
 				n.fx = null;
 				n.fy = null;
 			}
+			this.restoreLinkStrength();
 			if (this.simActive) {
 				// Real drag: the sim anneals to the new rest state; advanceSim
 				// detects the settle and schedules the commit.
@@ -1180,10 +1241,36 @@ export class GraphCanvasRenderer {
 		// Settled (drag released long ago, alpha annealed away)?
 		if (!this.dragId && this.sim.alpha() < SIM_SETTLE_ALPHA) {
 			this.simActive = false;
+			if (this.openSettling) {
+				// The open settle is display only — never written back.
+				this.openSettling = false;
+				this.simMoved = false;
+				return false;
+			}
 			this.scheduleCommit();
 			return false;
 		}
 		return true;
+	}
+
+	/** Drag springs: links touching `id` get at least DRAG_LINK_STRENGTH. */
+	private stiffenLinksAround(id: string | null): void {
+		const link = this.sim?.force("link") as ForceLinkLike | undefined;
+		if (!link || id === null) return;
+		const base = this.baseLinkStrength ?? link.strength();
+		this.baseLinkStrength = base;
+		link.strength((l, i, links) => {
+			const s = (l.source as LayoutNode).id;
+			const t = (l.target as LayoutNode).id;
+			return dragLinkStrength(base(l, i, links), s === id || t === id);
+		});
+	}
+
+	/** Released: links go back to the layout's own strengths. */
+	private restoreLinkStrength(): void {
+		const link = this.sim?.force("link") as ForceLinkLike | undefined;
+		if (link && this.baseLinkStrength) link.strength(this.baseLinkStrength);
+		this.baseLinkStrength = null;
 	}
 
 	/** Debounced rest-state commit. A new drag or setData cancels it. */
@@ -1390,6 +1477,7 @@ export class GraphCanvasRenderer {
 						},
 		});
 		this.simById = new Map(data.nodes.map((n) => [n.id, n as LayoutNode]));
+		this.baseLinkStrength = null; // a fresh link force carries its own strengths
 		// Hygiene (2026-09-23 fix wave): a fresh sim starts at alpha 1 and
 		// never decays while stopped — so the first post-rebuild drag would
 		// re-anneal the whole graph at full strength (alphaTarget(0.3)

@@ -22,7 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ListTreeIcon, UploadIcon } from "lucide-react";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
 import { GraphCostControl } from "@/components/graph-view.tsx";
-import { NotesImportErrors, useNotesImport } from "@/components/notes-import.tsx";
+import { NotesImportDialog, NotesImportErrors, useNotesImport } from "@/components/notes-import.tsx";
 import { Hint } from "@/components/ui/hint";
 import type { ChatSummary, GraphCostSummary, GraphSnapshot } from "@/src/core";
 import { useI18n } from "@/components/i18n-provider";
@@ -133,7 +133,8 @@ export function MinimalHome({
 
 	// Refetch even after incomplete imports: earlier writes and spend remain.
 	const notesImport = useNotesImport({ onFinish: readState });
-	const { importing, onImportFiles } = notesImport;
+	const { importing, onImportFiles, onImportText } = notesImport;
+	const [importOpen, setImportOpen] = useState(false);
 
 	const teachSessions = chats.filter((c) => c.kind === "teach").length;
 	const practiceSessions = chats.filter((c) => c.kind === "practice").length;
@@ -194,7 +195,7 @@ export function MinimalHome({
 							<button
 								type="button"
 								disabled={importing}
-								onClick={() => fileInputRef.current?.click()}
+								onClick={() => setImportOpen(true)}
 								data-testid="import-notes"
 								className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent disabled:opacity-50"
 							>
@@ -205,6 +206,13 @@ export function MinimalHome({
 					</div>
 				</div>
 				<NotesImportErrors errors={notesImport.errors} />
+				<NotesImportDialog
+					open={importOpen}
+					importing={importing}
+					onClose={() => setImportOpen(false)}
+					onPickFiles={() => fileInputRef.current?.click()}
+					onImportText={onImportText}
+				/>
 				{costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
 			</div>
 

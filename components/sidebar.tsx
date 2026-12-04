@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { fuzzyScore } from "@/src/core";
 import { useServerEvent, useServerResync } from "@/components/server-events";
+import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH, SIDEBAR_WIDTH_KEY } from "@/components/sidebar-width";
 import type { ChatListItem } from "@/src/core";
 import { kbdEventForAction } from "@/src/core";
 import { useI18n } from "@/components/i18n-provider";
@@ -389,6 +390,41 @@ const KIND_FILTER_KEY = "lh:session-kind-filter";
 function SessionsSidebar() {
 	const { open, toggle } = useSidebar();
 	const copy = useI18n();
+	// Width (owner, 2026-12-04): drag the right edge; remembered on this
+	// device. The width transition is off while dragging so it tracks the
+	// pointer instead of easing behind it.
+	const [width, setWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
+	const [resizing, setResizing] = useState(false);
+	const asideRef = useRef<HTMLElement>(null);
+	useEffect(() => {
+		try {
+			const stored = Number(window.localStorage.getItem(SIDEBAR_WIDTH_KEY));
+			if (stored > 0) setWidth(clampSidebarWidth(stored));
+		} catch { /* storage unavailable */ }
+	}, []);
+	const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+		e.preventDefault();
+		const aside = asideRef.current;
+		if (!aside) return;
+		const handle = e.currentTarget;
+		try { handle.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+		setResizing(true);
+		let latest = width;
+		const onMove = (ev: PointerEvent) => {
+			latest = clampSidebarWidth(ev.clientX - aside.getBoundingClientRect().left);
+			setWidth(latest);
+		};
+		const onUp = () => {
+			handle.removeEventListener("pointermove", onMove);
+			handle.removeEventListener("pointerup", onUp);
+			handle.removeEventListener("pointercancel", onUp);
+			setResizing(false);
+			try { window.localStorage.setItem(SIDEBAR_WIDTH_KEY, String(Math.round(latest))); } catch { /* storage unavailable */ }
+		};
+		handle.addEventListener("pointermove", onMove);
+		handle.addEventListener("pointerup", onUp);
+		handle.addEventListener("pointercancel", onUp);
+	};
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
@@ -661,10 +697,20 @@ function SessionsSidebar() {
 
 	return (
 		<aside
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
+			ref={asideRef}
+			className="sidebar-motion shrink-0 overflow-hidden duration-200"
+			style={{ width: open ? width : 0, ...(resizing ? { transition: "none" } : {}) }}
 			aria-hidden={!open}
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
+			<div className="relative flex h-full flex-col border-r bg-background" style={{ width }}>
+				{open && <div
+					role="separator"
+					aria-orientation="vertical"
+					aria-label={copy.sidebar.resize}
+					data-testid="sidebar-resize"
+					onPointerDown={startResize}
+					className="lh-no-drag absolute inset-y-0 -right-0.5 z-20 w-1.5 cursor-col-resize touch-none transition-colors hover:bg-ring/40"
+				/>}
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights

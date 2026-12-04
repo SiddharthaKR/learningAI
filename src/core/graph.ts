@@ -550,7 +550,10 @@ export function graphSnapshot(deps: GraphDeps): GraphSnapshot {
 	const fileSources: Record<string, string> = {};
 	// One read of the sources map per snapshot: readSources() re-reads and
 	// re-parses sources.json on every call.
-	const sourcePaths = new Map(deps.graphStore.readSources().map((s) => [s.id, s.filePath]));
+	const sourceRecords = deps.graphStore.readSources();
+	const sourcePaths = new Map(sourceRecords.map((s) => [s.id, s.filePath]));
+	const skippedById = new Map(sourceRecords.filter((s) => s.skipped && s.skipped.length > 0).map((s) => [s.id, s.skipped!]));
+	const sourceSkipped: Record<string, string[]> = {};
 	for (const id of sourceIds) {
 		const chat = deps.chatStore.getChat(id);
 		if (chat) {
@@ -559,6 +562,8 @@ export function graphSnapshot(deps: GraphDeps): GraphSnapshot {
 		}
 		const filePath = sourcePaths.get(id);
 		if (filePath !== undefined) fileSources[id] = filePath;
+		const skipped = skippedById.get(id);
+		if (filePath !== undefined && skipped) sourceSkipped[id] = skipped;
 	}
 
 	const nodeSessions: Record<string, string[]> = {};
@@ -607,6 +612,7 @@ export function graphSnapshot(deps: GraphDeps): GraphSnapshot {
 		chains: graph.chains,
 		sessions,
 		fileSources,
+		sourceSkipped,
 		nodeSessions,
 		clusters,
 		...(Object.keys(positions).length > 0 ? { positions } : {}),

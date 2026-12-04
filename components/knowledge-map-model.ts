@@ -174,3 +174,29 @@ export function formatCitation(
 export function sectionUrl(node: KnowledgeMapNode): string {
 	return `/api/knowledge/section?scope=${node.scope}&doc=${encodeURIComponent(node.documentId)}&path=${encodeURIComponent(JSON.stringify(node.path))}`;
 }
+
+/** Reading panel width (owner, 2026-12-04): dragged by its left edge,
+ *  remembered per device. Default = the old fixed w-64. */
+export const DEFAULT_PANEL_WIDTH = 256;
+export const MIN_PANEL_WIDTH = 200;
+const MAX_PANEL_SHARE = 0.7;
+
+/** Clamp a panel width to [MIN_PANEL_WIDTH, 70% of the map width]; a
+ *  non-number falls back to the default. The minimum wins on tiny maps. */
+export function clampPanelWidth(width: number, containerWidth: number): number {
+  if (!Number.isFinite(width)) return DEFAULT_PANEL_WIDTH;
+  const max = Math.max(MIN_PANEL_WIDTH, containerWidth * MAX_PANEL_SHARE);
+  return Math.min(Math.max(width, MIN_PANEL_WIDTH), max);
+}
+
+/** Find area height (owner, 2026-12-04): a drag bar above the Find strip.
+ *  At the strip's own height the results pop up over the map (as before);
+ *  taller, they list inside the find area. Max 60% of the map column. */
+export const FIND_STRIP_HEIGHT = 48;
+const MAX_FIND_SHARE = 0.6;
+
+export function clampFindHeight(height: number, columnHeight: number): number {
+  if (!Number.isFinite(height)) return FIND_STRIP_HEIGHT;
+  const max = Math.max(FIND_STRIP_HEIGHT, columnHeight * MAX_FIND_SHARE);
+  return Math.min(Math.max(height, FIND_STRIP_HEIGHT), max);
+}
