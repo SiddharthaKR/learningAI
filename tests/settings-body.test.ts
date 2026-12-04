@@ -233,6 +233,24 @@ describe("SETTINGS_SECTIONS (the route's section map)", () => {
 });
 
 describe("parseModelsSettingsBody (model slots wave, 2026-09-20)", () => {
+	it("parses an account default and strict per-server generation preferences", () => {
+		const result = parseModelsSettingsBody({
+			defaultModel: "server-1::model-a",
+			servers: {
+				"server-1": { thinking: true, temperature: 0.7, topP: 0.9, maxTokens: 4096, contextWindow: 32768, vision: true },
+			},
+		});
+		assert.ok(result.ok);
+		assert.deepEqual(result.settings, {
+			defaultModel: "server-1::model-a",
+			servers: {
+				"server-1": { thinking: true, temperature: 0.7, topP: 0.9, maxTokens: 4096, contextWindow: 32768, vision: true },
+			},
+		});
+		assert.equal(parseModelsSettingsBody({ servers: { "server-1": { temperature: 3 } } }).ok, false);
+		assert.equal(parseModelsSettingsBody({ servers: { "server-1": { topP: -1 } } }).ok, false);
+		assert.equal(parseModelsSettingsBody({ servers: { "server-1": { maxTokens: 0 } } }).ok, false);
+	});
 	it("parses the three slot tiers — model required, level rides (BYOK, owner 2026-09-22)", () => {
 		const r = parseModelsSettingsBody({
 			strong: { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } },

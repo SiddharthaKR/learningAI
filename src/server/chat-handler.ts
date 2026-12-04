@@ -25,7 +25,7 @@ import {
 import { runPiTurn } from "./pi/ui-stream.ts";
 import { collectToolCallIds } from "./pi/call-ids.ts";
 import { providerEventNote } from "../agent/provider-events.ts";
-import { checkedStoresForUser, effectiveSettings, stores } from "./stores.ts";
+import { accountOfficeRuntimeSpec, checkedStoresForUser, effectiveSettings, stores } from "./stores.ts";
 import { currentUserId } from "./user-scope.ts";
 import { runOwnedJob } from "./owned-job.ts";
 import { createJobRunner } from "../agent/subagents/runner.ts";
@@ -37,7 +37,8 @@ import { requestWebApproval } from "./web-approvals.ts";
 import { validateRestrictedWebTarget } from "../agent/tools/restricted-web-fetch.ts";
 import { createAccountStore } from "./accounts.ts";
 import { PATHS } from "../../config.ts";
-import { fixedOfficeModelSpec, officeConfig, officeModel, officeModelSpecFor } from "./office-config.ts";
+import { officeConfig, officeModel } from "./office-config.ts";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { newModelSwitchedMessage } from "../core/model-switch.ts";
 import { answerKeyCheck } from "./answer-key-check.ts";
 import { describeAttachedImages } from "./chat-image-vision.ts";
@@ -168,15 +169,15 @@ export function compactionEngine(chatId?: string, chatStore: ChatModelLookup = s
 }
 
 /** What the engine helpers read from a chat store: the session's stored model. */
-type ChatModelLookup = { getChat(id: string): { settings?: { model?: { provider?: string; id?: string } } } | null | undefined };
+type ChatModelLookup = { getChat(id: string): { settings?: { model?: { provider?: string; id?: string }; thinkingLevel?: ThinkingLevel } } | null | undefined };
 
 /** A session's model (model selection, owner 2026-11-27): the model stored on
  *  the session when it is still configured, else model 1. No chat (notes
  *  extraction, picture reading) means model 1. */
-export function sessionModelSpec(chatId: string | undefined, chatStore: ChatModelLookup = stores.chatStore): { provider: "office"; id: string } {
-	if (!chatId) return fixedOfficeModelSpec();
-	const stored = chatStore.getChat(chatId)?.settings?.model;
-	return officeModelSpecFor(stored?.provider === "office" ? stored.id : undefined);
+export function sessionModelSpec(chatId: string | undefined, chatStore: ChatModelLookup = stores.chatStore) {
+	if (!chatId) return accountOfficeRuntimeSpec(undefined);
+	const settings = chatStore.getChat(chatId)?.settings;
+	return accountOfficeRuntimeSpec(settings?.model?.provider === "office" ? settings.model.id : undefined, settings?.thinkingLevel);
 }
 
 /** A background job's engine: the researcher runs with thinking off (owner,
@@ -297,7 +298,7 @@ export async function handleChatInput(
 	// Only office models count: a stored pin from another provider (sessions
 	// from before the office edition) quietly runs on model 1, as before.
 	const storedModel = record.settings?.model?.provider === "office" ? record.settings.model.id : undefined;
-	const conversation = officeModelSpecFor(storedModel);
+	const conversation = accountOfficeRuntimeSpec(storedModel, record.settings?.thinkingLevel);
 	const modelSwitch = storedModel !== undefined && storedModel !== conversation.id
 		? { from: storedModel, to: conversation.id }
 		: undefined;

@@ -4,7 +4,7 @@ import { createAccountStore } from "@/src/server";
 import { PATHS } from "@/config";
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createChat, isTurnRunning, listChats, fixedOfficeModelSpec, officeModel, stores, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, createChat, isTurnRunning, listChats, defaultOfficeModelSpec, officeModel, stores, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 
 /** The session picker's list: record-derived summaries (phase, pending
@@ -39,7 +39,7 @@ async function POSTImpl(req: Request) {
 		return Response.json({ error: "Unknown model" }, { status: 400 });
 	}
 	const chat = createChat(titleFromPrompt(title || "Untitled session"), kind, language);
-	const model = typeof body.model === "string" ? { provider: "office" as const, id: body.model } : fixedOfficeModelSpec();
+	const model = typeof body.model === "string" ? { provider: "office" as const, id: officeModel(body.model)!.model } : defaultOfficeModelSpec();
 	stores.chatStore.saveSettings(chat.id, { model });
 	// The session's map context (owner, 2026-10-04): the picked
 	// propositions ride the CREATION — message[0] is a graph-context

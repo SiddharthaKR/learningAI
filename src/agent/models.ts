@@ -109,6 +109,7 @@ export function withGptOssToolCallAnalysis(payload: unknown): unknown {
 }
 
 let collection: ReturnType<typeof createModels> | undefined;
+let collectionFingerprint = "";
 let limitLlmStream: ReturnType<typeof createLlmLimiter> | undefined;
 
 function officeStreams(): ProviderStreams {
@@ -120,20 +121,19 @@ function officeStreams(): ProviderStreams {
 		const config = officeModel(modelId) ?? officeModels()[0]!;
 		const upstreamFetch = options?.fetch ?? globalThis.fetch;
 		const upstreamPayload = options?.onPayload;
-		const gptOss = isGptOssModel(config.model);
+		const gptOss = isGptOssModel(config.upstreamModel);
 		return {
 			...options,
 			// Reasoning-capable office models carry both thinking signals;
 			// gpt-oss also gets its earlier tool calls' analysis as content.
-			...(config.reasoning || gptOss ? {
-				onPayload: async (payload: unknown, model: Model<Api>) => {
-					const next = upstreamPayload ? await upstreamPayload(payload, model) : undefined;
-					let out = next ?? payload;
-					if (config.reasoning) out = withOfficeThinking(out);
-					if (gptOss) out = withGptOssToolCallAnalysis(out);
-					return out;
-				},
-			} : {}),
+			onPayload: async (payload: unknown, model: Model<Api>) => {
+				const next = upstreamPayload ? await upstreamPayload(payload, model) : undefined;
+				let out = next ?? payload;
+				if (config.reasoning) out = withOfficeThinking(out);
+				if (gptOss) out = withGptOssToolCallAnalysis(out);
+				if (typeof out === "object" && out !== null) out = { ...(out as Record<string, unknown>), model: config.upstreamModel };
+				return out;
+			},
 			apiKey: config.apiKey ?? "office-no-key-placeholder",
 			...(config.apiKey ? {} : {
 				fetch: (input: RequestInfo | URL, init?: RequestInit) => {
@@ -166,10 +166,12 @@ function officeStreams(): ProviderStreams {
 /** One server-owned OpenAI-compatible provider holding every configured
  *  office model; each model carries its own server URL. */
 export function piModels() {
-	if (!collection) {
+	const configured = officeModels();
+	const fingerprint = JSON.stringify(configured.map((model) => [model.model, model.baseUrl, model.contextWindow, model.maxTokens, model.vision, model.reasoning]));
+	if (!collection || fingerprint !== collectionFingerprint) {
 		const config = officeConfig();
-		const models = officeModels().map((m) => officePiModel(m));
-		collection = createModels({ identity: APP_IDENTITY });
+		const models = configured.map((m) => officePiModel(m));
+		collection ??= createModels({ identity: APP_IDENTITY });
 		collection.setProvider(createProvider({
 			id: "office",
 			name: "Office vLLM",
@@ -181,6 +183,7 @@ export function piModels() {
 			models,
 			api: officeStreams(),
 		}));
+		collectionFingerprint = fingerprint;
 	}
 	return collection;
 }
@@ -188,7 +191,7 @@ export function piModels() {
 function officePiModel(config: OfficeModelConfig): Model<"openai-completions"> {
 	return {
 		id: config.model,
-		name: config.model,
+		name: `${config.upstreamModel} — ${config.label}`,
 		provider: "office",
 		api: "openai-completions",
 		baseUrl: config.baseUrl,
@@ -230,6 +233,11 @@ export interface ResolvedModelSpec {
 	provider: string;
 	id: string;
 	thinkingLevel?: ThinkingLevel;
+	temperature?: number;
+	topP?: number;
+	maxTokens?: number;
+	contextWindow?: number;
+	vision?: boolean;
 }
 
 /** The first entry of the baked default order the model supports (owner,
@@ -251,10 +259,17 @@ function defaultThinkingLevel(model: Model<Api>): ThinkingLevel {
 export function piEngineForSpec(spec: ResolvedModelSpec): PiEngine {
 	const models: Models = piModels();
 	limitLlmStream ??= createLlmLimiter(officeConfig().maxConcurrentLlm);
-	const model = models.getModel(spec.provider, spec.id);
-	if (!model) {
+	const canonicalId = spec.provider === "office" ? officeModel(spec.id)?.model ?? spec.id : spec.id;
+	const catalogModel = models.getModel(spec.provider, canonicalId);
+	if (!catalogModel) {
 		throw new Error(`${spec.provider} catalog has no model ${spec.id}`);
 	}
+	const model: Model<Api> = {
+		...catalogModel,
+		...(spec.contextWindow !== undefined ? { contextWindow: spec.contextWindow } : {}),
+		...(spec.maxTokens !== undefined ? { maxTokens: spec.maxTokens } : {}),
+		...(spec.vision !== undefined ? { input: spec.vision ? ["text", "image"] : ["text"] } : {}),
+	};
 	// UNSET level → the baked default order (first entry the model
 	// supports); SET level → pi's native nearest-clamp (model swaps keep
 	// the user's intent and adapt honestly).
@@ -271,6 +286,9 @@ export function piEngineForSpec(spec: ResolvedModelSpec): PiEngine {
 			limitLlmStream!(requestModel, () =>
 				models.streamSimple(requestModel, context, {
 					...options,
+					...(spec.temperature !== undefined ? { temperature: spec.temperature } : {}),
+					...(spec.topP !== undefined ? { samplingParams: { ...options?.samplingParams, top_p: spec.topP } } : {}),
+					...(spec.maxTokens !== undefined ? { maxTokens: spec.maxTokens } : {}),
 					reasoning: level === "off" ? undefined : level,
 				}), options?.signal),	};
 }

@@ -20,9 +20,12 @@
 import { clampThinkingLevel, getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { configureLocalProviders, piModels } from "../agent/models.ts";
+import { officeModel, officeServers } from "../core/office-config.ts";
 import type { DiscoveredLocalModel, LocalProviderSnapshot } from "../agent/local-providers.ts";
 import { settingsStore } from "./stores.ts";
 import { effectiveSettings } from "./stores.ts";
+import { officePreferencesForModel } from "./stores.ts";
+import { officeServerStatuses } from "./office-model-registry.ts";
 import { keyValue } from "./keys.ts";
 import type { ChatSettings } from "../core/contracts/chat.ts";
 import type {
@@ -214,12 +217,17 @@ function keyedProviderIds(): Set<string> {
 }
 /** Project one catalog model to the client DTO. */
 export function toModelDto(model: Model<Api>): ModelDto {
+	const office = model.provider === "office" ? officeModel(model.id) : undefined;
+	const preferences = office ? officePreferencesForModel(model.id) : undefined;
+	const contextWindow = preferences?.contextWindow ?? model.contextWindow;
+	const maxTokens = preferences?.maxTokens ?? model.maxTokens;
+	const vision = preferences?.vision ?? model.input.includes("image");
 	return {
 		id: model.id,
 		name: model.name,
 		provider: model.provider,
 		reasoning: model.reasoning,
-		input: [...model.input],
+		input: vision ? ["text", "image"] : ["text"],
 		supportedLevels: getSupportedThinkingLevels(model),
 		cost: {
 			input: model.cost.input,
@@ -227,8 +235,9 @@ export function toModelDto(model: Model<Api>): ModelDto {
 			cacheRead: model.cost.cacheRead,
 			cacheWrite: model.cost.cacheWrite,
 		},
-		contextWindow: model.contextWindow,
-		maxTokens: model.maxTokens,
+		contextWindow,
+		maxTokens,
+		...(office ? { serverId: office.id, upstreamId: office.upstreamModel, serverLabel: office.label } : {}),
 	};
 }
 
@@ -269,6 +278,7 @@ export function modelCatalog(): ModelCatalogResponse {
 		rolePins: catalogRolePins(),
 		slots: catalogSlots(),
 		providers: catalogProviders(),
+		servers: officeServerStatuses(),
 	};
 }
 
@@ -304,6 +314,13 @@ export function validateChatSettings(settings: ChatSettings): SettingsValidation
 }
 
 export function validateModelsSettings(settings: ModelsSettings): SettingsValidation {
+	if (settings.defaultModel && !officeModel(settings.defaultModel)) {
+		return { ok: false, error: `No discovered office model "${settings.defaultModel}"` };
+	}
+	const serverIds = new Set(officeServers().map((server) => server.id));
+	for (const serverId of Object.keys(settings.servers ?? {})) {
+		if (!serverIds.has(serverId)) return { ok: false, error: `Unknown office server "${serverId}"` };
+	}
 	for (const name of MODEL_SLOTS) {
 		const slot = settings[name];
 		if (!slot) continue;
@@ -351,7 +368,11 @@ function clampLevelFor(provider: string, id: string, level: ThinkingLevel): Thin
  *  a model on every slot write — owner, 2026-09-22). Pure: catalog in,
  *  clamped section out; the route applies it after validation. */
 export function clampModelsLevels(settings: ModelsSettings): ModelsSettings {
-	const out: ModelsSettings = {};
+	const out: ModelsSettings = {
+		...(settings.defaultModel ? { defaultModel: settings.defaultModel } : {}),
+		...(settings.servers ? { servers: settings.servers } : {}),
+		...(settings.customEndpoint ? { customEndpoint: settings.customEndpoint } : {}),
+	};
 	for (const name of MODEL_SLOTS) {
 		const slot = settings[name];
 		if (!slot?.model) continue;

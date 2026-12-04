@@ -1,5 +1,5 @@
 import { withOfficeUser } from "@/src/server";
-import { clampChatLevel, getChat, isTurnRunning, parseSettingsBody, stores, validateChatSettings } from "@/src/server";
+import { clampChatLevel, getChat, isTurnRunning, officeModel, parseSettingsBody, stores, validateChatSettings } from "@/src/server";
 import { emit } from "@/src/core";
 
 /** Owner-scoped session settings. Source controls keep their replace-whole
@@ -25,9 +25,16 @@ async function PUTImpl(req: Request, { params }: { params: Promise<{ id: string 
 		return Response.json({ error: "Wait for the current response to finish before changing models" }, { status: 409 });
 	}
 	if (changesModel) {
+		const canonicalModel = parsed.settings.model?.provider === "office"
+			? officeModel(parsed.settings.model.id)
+			: undefined;
 		const candidate = clampChatLevel({
 			...(chat.settings ?? {}),
-			...(parsed.settings.model ? { model: parsed.settings.model } : {}),
+			...(parsed.settings.model ? {
+				model: canonicalModel
+					? { provider: "office", id: canonicalModel.model }
+					: parsed.settings.model,
+			} : {}),
 			...(parsed.settings.thinkingLevel !== undefined ? { thinkingLevel: parsed.settings.thinkingLevel } : {}),
 		}, null);
 		const verdict = validateChatSettings(candidate);

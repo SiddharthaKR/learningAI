@@ -53,7 +53,6 @@ type AnySectionParser = (body: unknown) => SettingsBodyResult<unknown>;
 
 async function PUTImpl(request: Request, ctx: { params: Promise<{ section: string }> }) {
 	const { section } = await ctx.params;
-	if (section === "models") return Response.json({ error: "Models are managed by the server environment" }, { status: 403 });
 	const parser = (SETTINGS_SECTIONS as Record<string, AnySectionParser>)[section];
 	if (!parser) {
 		return Response.json(

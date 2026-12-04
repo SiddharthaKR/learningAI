@@ -21,6 +21,9 @@ import { setEventOwnerResolver } from "../core/events.ts";
 setEventOwnerResolver(() => { try { return currentUserId(); } catch { return null; } });
 import { resolveSettings, type EffectiveSettings } from "../core/settings-resolution.ts";
 import { fixedOfficeModelSpec } from "./office-config.ts";
+import { officeModel, officeModels, type OfficeModelConfig } from "./office-config.ts";
+import type { OfficeServerPreferences } from "../core/settings.ts";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 /** The only path constructor for personal stores. */
 const cache = new Map<string, ReturnType<typeof constructUserStores>>();
 export const sharedKnowledgeStore = createKnowledgeStore(path.join(PATHS.data, "shared"), () => {});
@@ -101,11 +104,66 @@ export const writeRenderSettings = (value: unknown) => stores.renderSettingsStor
 export function effectiveSettings(): EffectiveSettings {
 	const record = stores.settingsStore.readSettings();
 	const effective = resolveSettings(record);
-	const fixed = fixedOfficeModelSpec();
+	const fixed = defaultOfficeModelSpec();
 	for (const role of Object.keys(effective.agent.models) as Array<keyof typeof effective.agent.models>) {
 		effective.agent.models[role] = fixed;
 	}
 	effective.models = { strong: fixed, cheap: fixed, vision: fixed };
 	return effective;
+}
+
+/** The authenticated account's default. Legacy accounts without an explicit
+ * choice inherit the first discovered model; an explicit missing choice is
+ * an actionable configuration error instead of a silent reroute. */
+export function defaultOfficeModelSpec(): { provider: "office"; id: string } {
+	const selected = stores.settingsStore.readSettings()?.models?.defaultModel;
+	if (selected) {
+		const model = officeModel(selected);
+		if (!model) throw new Error(`Default model "${selected}" is unavailable — choose another in Settings → Models`);
+		return { provider: "office", id: model.model };
+	}
+	return fixedOfficeModelSpec();
+}
+
+export function accountOfficeModelSpecFor(name: string | undefined): { provider: "office"; id: string } {
+	const selected = name ? officeModel(name) : undefined;
+	return selected ? { provider: "office", id: selected.model } : defaultOfficeModelSpec();
+}
+
+export function officePreferencesForModel(name: string): OfficeServerPreferences | undefined {
+	const model = officeModel(name);
+	if (!model) return undefined;
+	try {
+		return stores.settingsStore.readSettings()?.models?.servers?.[model.id];
+	} catch {
+		return undefined;
+	}
+}
+
+export interface AccountOfficeRuntimeSpec {
+	provider: "office";
+	id: string;
+	thinkingLevel?: ThinkingLevel;
+	temperature?: number;
+	topP?: number;
+	maxTokens?: number;
+	contextWindow?: number;
+	vision?: boolean;
+}
+
+export function accountOfficeRuntimeSpec(name: string | undefined, thinkingLevel?: ThinkingLevel): AccountOfficeRuntimeSpec {
+	const base = accountOfficeModelSpecFor(name);
+	const model: OfficeModelConfig = officeModel(base.id) ?? officeModels()[0]!;
+	const preferences = officePreferencesForModel(model.model);
+	const thinking = thinkingLevel ?? (preferences?.thinking === undefined ? undefined : preferences.thinking ? "medium" : "off");
+	return {
+		...base,
+		...(thinking !== undefined ? { thinkingLevel: thinking } : {}),
+		...(preferences?.temperature !== undefined ? { temperature: preferences.temperature } : {}),
+		...(preferences?.topP !== undefined ? { topP: preferences.topP } : {}),
+		...(preferences?.maxTokens !== undefined ? { maxTokens: preferences.maxTokens } : {}),
+		...(preferences?.contextWindow !== undefined ? { contextWindow: preferences.contextWindow } : {}),
+		...(preferences?.vision !== undefined ? { vision: preferences.vision } : {}),
+	};
 }
 

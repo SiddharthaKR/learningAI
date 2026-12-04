@@ -35,6 +35,8 @@ const { projectView } = await import("../src/core/view.ts");
 after(() => fs.rmSync(tmpData, { recursive: true, force: true }));
 
 const MODEL_1 = process.env.LLM_MODEL!;
+const MODEL_1_ID = `server-1::${MODEL_1}`;
+const MODEL_2_ID = "server-2::openai/gpt-oss-20b";
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void): void {
 	const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -63,11 +65,11 @@ function putModel(id: string, model: string): Promise<Response> {
 describe("officeModels", () => {
 	it("reads model 1 from LLM_* and model 2 from LLM_2_*, each with its own URL", () => {
 		const models = officeModels();
-		assert.deepEqual(models.map((m) => m.model), [MODEL_1, "openai/gpt-oss-20b"]);
-		assert.deepEqual(officeModel("openai/gpt-oss-20b"), {
-			baseUrl: "http://10.0.0.187:1234/v1", model: "openai/gpt-oss-20b",
-			contextWindow: 32768, maxTokens: 4096, vision: false, reasoning: true,
-		});
+		assert.deepEqual(models.map((m) => m.model), [MODEL_1_ID, MODEL_2_ID]);
+		assert.equal(officeModel("openai/gpt-oss-20b")?.model, MODEL_2_ID, "unique legacy ids migrate");
+		assert.equal(officeModel(MODEL_2_ID)?.baseUrl, "http://10.0.0.187:1234/v1");
+		assert.equal(officeModel(MODEL_2_ID)?.upstreamModel, "openai/gpt-oss-20b");
+		assert.equal(officeModel(MODEL_2_ID)?.contextWindow, 32768);
 		assert.equal(models[0]!.baseUrl, process.env.LLM_BASE_URL!.replace(/\/$/u, ""));
 	});
 
@@ -77,7 +79,7 @@ describe("officeModels", () => {
 		});
 	});
 
-	it("names the missing setting, the unlisted host and a repeated name", () => {
+	it("names missing settings and unlisted hosts; duplicate upstream ids stay distinct", () => {
 		withEnv({ LLM_3_BASE_URL: "http://10.0.0.187:1234/v1", LLM_3_MODEL: "qwen/qwen3.5-9b" }, () => {
 			assert.throws(() => officeModels(), /LLM_3_CONTEXT_WINDOW is required/);
 		});
@@ -88,20 +90,23 @@ describe("officeModels", () => {
 			LLM_3_BASE_URL: "http://10.0.0.187:1234/v1", LLM_3_MODEL: "openai/gpt-oss-20b", LLM_3_CONTEXT_WINDOW: "1",
 			LLM_3_MAX_TOKENS: "1", LLM_3_VISION: "false", LLM_3_REASONING: "false",
 		}, () => {
-			assert.throws(() => officeModels(), /configured twice/);
+			assert.deepEqual(officeModels().slice(-2).map((model) => model.model), [
+				MODEL_2_ID,
+				"server-3::openai/gpt-oss-20b",
+			]);
 		});
 	});
 
 	it("keeps the old single-model .env working unchanged", () => {
 		withEnv({ LLM_2_BASE_URL: undefined, LLM_2_MODEL: undefined }, () => {
-			assert.deepEqual(officeModels().map((m) => m.model), [MODEL_1]);
+			assert.deepEqual(officeModels().map((m) => m.model), [MODEL_1_ID]);
 		});
 	});
 });
 
 describe("a session's model", () => {
 	it("is the stored model while configured, else model 1", () => {
-		assert.deepEqual(officeModelSpecFor("openai/gpt-oss-20b"), { provider: "office", id: "openai/gpt-oss-20b" });
+		assert.deepEqual(officeModelSpecFor("openai/gpt-oss-20b"), { provider: "office", id: MODEL_2_ID });
 		assert.deepEqual(officeModelSpecFor("removed-model"), fixedOfficeModelSpec());
 		assert.deepEqual(officeModelSpecFor(undefined), fixedOfficeModelSpec());
 	});
@@ -119,8 +124,8 @@ describe("POST /api/chats with a picked model", () => {
 		const response = await post({ model: "openai/gpt-oss-20b" });
 		assert.equal(response.status, 200);
 		const { id } = await response.json() as { id: string };
-		assert.deepEqual(chatStore.getChat(id)?.settings, { model: { provider: "office", id: "openai/gpt-oss-20b" } });
-		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: "openai/gpt-oss-20b" });
+		assert.deepEqual(chatStore.getChat(id)?.settings, { model: { provider: "office", id: MODEL_2_ID } });
+		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: MODEL_2_ID });
 	});
 
 	it("uses model 1 when no model is sent, and refuses an unknown name", async () => {
@@ -149,8 +154,8 @@ describe("mid-session model selection", () => {
 		const { id } = await (await post({ model: MODEL_1 })).json() as { id: string };
 		const response = await putModel(id, "openai/gpt-oss-20b");
 		assert.equal(response.status, 200);
-		assert.deepEqual(chatStore.getChat(id)?.settings?.model, { provider: "office", id: "openai/gpt-oss-20b" });
-		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: "openai/gpt-oss-20b" });
+		assert.deepEqual(chatStore.getChat(id)?.settings?.model, { provider: "office", id: MODEL_2_ID });
+		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: MODEL_2_ID });
 	});
 
 	it("rejects an unconfigured model without changing the session", async () => {
@@ -165,7 +170,7 @@ describe("mid-session model selection", () => {
 		assert.equal(beginTurn(id), true);
 		try {
 			assert.equal((await putModel(id, "openai/gpt-oss-20b")).status, 409);
-			assert.deepEqual(chatStore.getChat(id)?.settings?.model, { provider: "office", id: MODEL_1 });
+			assert.deepEqual(chatStore.getChat(id)?.settings?.model, { provider: "office", id: MODEL_1_ID });
 		} finally {
 			endTurn(id);
 		}

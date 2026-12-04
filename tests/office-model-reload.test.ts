@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { beforeEach, describe, it } from "node:test";
+import { MODEL_REGISTRY_FILE } from "../config.ts";
+
+process.env.LLM_2_BASE_URL = "http://172.20.1.158:1234/v1";
+process.env.LLM_2_CONTEXT_WINDOW = "32768";
+process.env.LLM_2_MAX_TOKENS = "4096";
+process.env.LLM_2_VISION = "true";
+process.env.LLM_2_REASONING = "true";
+process.env.NO_PROXY = `${process.env.NO_PROXY},172.20.1.158`;
+
+const { reloadOfficeModels } = await import("../src/server/office-model-registry.ts");
+const { officeModels } = await import("../src/core/office-config.ts");
+
+beforeEach(() => {
+  fs.rmSync(MODEL_REGISTRY_FILE, { force: true });
+});
+
+function response(models: string[]): Response {
+  return Response.json({ data: models.map((id) => ({ id, object: "model" })) });
+}
+
+describe("office model reload", () => {
+  it("discovers both servers and keeps duplicate upstream ids separately routable", async () => {
+    const statuses = await reloadOfficeModels(async (input) => {
+      const url = String(input);
+      return url.includes("172.20.1.158") ? response(["shared", "only-158"]) : response(["shared", "only-126"]);
+    });
+    assert.deepEqual(statuses.map((status) => status.models), [
+      ["only-126", "shared"],
+      ["only-158", "shared"],
+    ]);
+    assert.deepEqual(officeModels().map((model) => model.model), [
+      "server-1::only-126",
+      "server-1::shared",
+      "server-2::only-158",
+      "server-2::shared",
+    ]);
+  });
+
+  it("updates successful servers and retains the failed server's last list", async () => {
+    await reloadOfficeModels(async () => response(["old"]));
+    const statuses = await reloadOfficeModels(async (input) => {
+      if (String(input).includes("172.20.1.158")) throw new Error("offline");
+      return response(["new"]);
+    });
+    assert.deepEqual(statuses[0]?.models, ["new"]);
+    assert.deepEqual(statuses[1]?.models, ["old"]);
+    assert.equal(statuses[1]?.error, "offline");
+  });
+});

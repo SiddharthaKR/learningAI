@@ -23,6 +23,7 @@ import type {
 	GeneralSettings,
 	GraphSettings,
 	ModelsSettings,
+	OfficeServerPreferences,
 	RoleModelOverride,
 } from "../core/settings.ts";
 import { BACKGROUND_MODEL_ROLES, COMPACTION_THRESHOLD_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, MODEL_SLOTS } from "../core/settings.ts";
@@ -336,6 +337,19 @@ export function parseModelsSettingsBody(body: unknown): SettingsBodyResult<Model
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: ModelsSettings = {};
 	for (const key of Object.keys(raw)) {
+		if (key === "defaultModel") {
+			if (typeof raw.defaultModel !== "string" || !raw.defaultModel.trim()) {
+				return { ok: false, error: "defaultModel must be a non-empty string" };
+			}
+			settings.defaultModel = raw.defaultModel.trim();
+			continue;
+		}
+		if (key === "servers") {
+			const parsed = parseOfficeServerPreferences(raw.servers);
+			if (!parsed.ok) return parsed;
+			settings.servers = parsed.settings;
+			continue;
+		}
 		if (key === "customEndpoint") {
 			const parsed = parseCustomEndpointSettings(raw.customEndpoint);
 			if (!parsed.ok) return { ok: false, error: parsed.error };
@@ -356,6 +370,43 @@ export function parseModelsSettingsBody(body: unknown): SettingsBodyResult<Model
 			return { ok: false, error: `slot "${key}" must set a model (thinkingLevel alone cannot run — absent slot = unset)` };
 		}
 		settings[key as (typeof MODEL_SLOTS)[number]] = parsed.override;
+	}
+	return { ok: true, settings };
+}
+
+function parseOfficeServerPreferences(value: unknown): SettingsBodyResult<Record<string, OfficeServerPreferences>> {
+	const raw = asRecord(value);
+	if (!raw) return { ok: false, error: "servers must be an object" };
+	const settings: Record<string, OfficeServerPreferences> = {};
+	for (const [serverId, candidate] of Object.entries(raw)) {
+		const server = asRecord(candidate);
+		if (!server) return { ok: false, error: `servers.${serverId} must be an object` };
+		const supported = ["thinking", "temperature", "topP", "maxTokens", "contextWindow", "vision"];
+		for (const field of Object.keys(server)) {
+			if (!supported.includes(field)) return { ok: false, error: `unknown servers.${serverId} field "${field}"` };
+		}
+		const out: OfficeServerPreferences = {};
+		for (const field of ["thinking", "vision"] as const) {
+			if (server[field] !== undefined && typeof server[field] !== "boolean") {
+				return { ok: false, error: `servers.${serverId}.${field} must be a boolean` };
+			}
+			if (typeof server[field] === "boolean") out[field] = server[field];
+		}
+		for (const [field, min, max] of [["temperature", 0, 2], ["topP", 0, 1]] as const) {
+			const number = server[field];
+			if (number !== undefined && (typeof number !== "number" || !Number.isFinite(number) || number < min || number > max)) {
+				return { ok: false, error: `servers.${serverId}.${field} must be between ${min} and ${max}` };
+			}
+			if (typeof number === "number") out[field] = number;
+		}
+		for (const field of ["maxTokens", "contextWindow"] as const) {
+			const number = server[field];
+			if (number !== undefined && (!Number.isSafeInteger(number) || (number as number) < 1)) {
+				return { ok: false, error: `servers.${serverId}.${field} must be a positive integer` };
+			}
+			if (typeof number === "number") out[field] = number;
+		}
+		settings[serverId] = out;
 	}
 	return { ok: true, settings };
 }
