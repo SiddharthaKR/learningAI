@@ -129,3 +129,41 @@ it("route returns one result row named by the title, success and failure", async
 	assert.equal(bad.results[0].outcome, "failed");
 	assert.equal(bad.results[0].error, "Polishing failed");
 });
+
+// Empty reply retry (owner, 2026-12-04): the office model sometimes returns
+// nothing at all (no text, no tool call); the submit loop asks once more.
+function scriptedExtractor(extractorReplies: ("empty" | "submit")[]) {
+	const { graphStore, nodes } = memoryGraphStore();
+	let extractorCalls = 0;
+	const pipeline = createExtractionPipeline({
+		chatStore: stores.chatStore, graphStore,
+		engineFor: (role) => {
+			const faux = createFauxCore({});
+			faux.setResponses(Array.from({ length: 4 }, () => () => {
+				if (role === "extractor") {
+					const kind = extractorReplies[extractorCalls++] ?? "empty";
+					if (kind === "empty") return fauxAssistantMessage([], { stopReason: "stop" });
+					return fauxAssistantMessage([fauxToolCall("submit_findings", {
+						propositions: [{ id: "p1", name: "Worktrees", statement: "git worktree add creates a linked working tree.", aliases: [] }], chains: [],
+					})], { stopReason: "toolUse" });
+				}
+				return fauxAssistantMessage([fauxToolCall("submit_review", { links: [] })], { stopReason: "toolUse" });
+			}));
+			return { model: faux.getModel(), streamFn: faux.streamSimple };
+		},
+	});
+	return { pipeline, nodes, calls: () => extractorCalls };
+}
+
+it("an empty extractor reply is retried once and the import then succeeds", async () => {
+	const { pipeline, nodes, calls } = scriptedExtractor(["empty", "submit"]);
+	await pipeline.importNotes({ filePath: "empty-retry.md", text: "git worktree add ../x -b x" });
+	assert.equal(calls(), 2);
+	assert.equal(nodes.length, 1);
+});
+
+it("two empty extractor replies still fail with the existing error, after exactly one retry", async () => {
+	const { pipeline, calls } = scriptedExtractor(["empty", "empty", "submit"]);
+	await assert.rejects(pipeline.importNotes({ filePath: "empty-twice.md", text: "git worktree list" }), /never submitted findings/);
+	assert.equal(calls(), 2);
+});
