@@ -1,4 +1,7 @@
-/** Server-owned office deployment settings. Never expose this object to the browser. */
+import fs from "node:fs";
+import { MODEL_REGISTRY_FILE } from "../../config.ts";
+
+/** Server-owned office deployment settings. Never expose secrets to the browser. */
 export interface OfficeConfig {
   llmBaseUrl: string;
   llmModel: string;
@@ -15,9 +18,35 @@ export interface OfficeConfig {
   sessionSecret: string;
   maxConcurrentLlm: number;
   llmToolMode: "native" | "prompt";
-  /** The quiz answer-key check (owner, 2026-11-19): QUIZ_ANSWER_CHECK, on unless "false". */
   quizAnswerCheck: boolean;
 }
+
+export interface OfficeServerConfig {
+  id: string;
+  label: string;
+  baseUrl: string;
+  contextWindow: number;
+  maxTokens: number;
+  vision: boolean;
+  reasoning: boolean;
+  apiKey?: string;
+  legacyModel?: string;
+}
+
+export interface OfficeModelConfig extends OfficeServerConfig {
+  /** Composite catalog/session id. */
+  model: string;
+  /** Raw id returned by the server and sent in requests. */
+  upstreamModel: string;
+}
+
+export interface OfficeRegistrySnapshot {
+  version: 1;
+  servers: Record<string, { models: string[]; updatedAt: string }>;
+}
+
+export const MAX_OFFICE_MODELS = 20;
+export const OFFICE_MODEL_SEPARATOR = "::";
 
 function positiveInt(value: string | undefined, fallback: number, name: string): number {
   const parsed = Number(value ?? fallback);
@@ -35,81 +64,106 @@ function requiredBoolean(value: string | undefined, name: string): boolean {
   if (value === "false") return false;
   throw new Error(name + " must be true or false");
 }
-/** One selectable office model (owner, 2026-11-27): model 1 is LLM_*, then
- *  LLM_2_*, LLM_3_*, … — each with its own server URL, read until the first
- *  missing number. The dropdown shows `model` (the model's own name). */
-export interface OfficeModelConfig {
-  baseUrl: string;
-  model: string;
-  contextWindow: number;
-  maxTokens: number;
-  vision: boolean;
-  reasoning: boolean;
-  apiKey?: string;
-}
-
-/** The highest LLM_<n>_ number read; a gap ends the list earlier. */
-export const MAX_OFFICE_MODELS = 20;
 
 function noProxyHosts(): string[] {
-  return (process.env.NO_PROXY ?? process.env.no_proxy ?? '').split(',').map((part) => part.trim().toLowerCase());
+  return (process.env.NO_PROXY ?? process.env.no_proxy ?? "").split(",").map((part) => part.trim().toLowerCase());
 }
 
-function officeModelFrom(prefix: string): OfficeModelConfig {
+function serverLabel(url: URL): string {
+  const final = url.hostname.split(".").at(-1);
+  return final && /^\d+$/u.test(final) ? `.${final}` : url.hostname;
+}
+
+function officeServerFrom(prefix: string, index: number): OfficeServerConfig {
   const env = (name: string) => process.env[prefix + name];
   const rawUrl = env("BASE_URL")?.trim();
-  const model = env("MODEL")?.trim();
-  if (!rawUrl || !model) throw new Error(`${prefix}BASE_URL and ${prefix}MODEL are required`);
+  if (!rawUrl) throw new Error(`${prefix}BASE_URL is required`);
   const url = new URL(rawUrl);
-  if (!['http:', 'https:'].includes(url.protocol) || !url.pathname.replace(/\/$/u, '').endsWith('/v1') || url.username || url.password || url.search || url.hash) {
+  if (!["http:", "https:"].includes(url.protocol) || !url.pathname.replace(/\/$/u, "").endsWith("/v1") || url.username || url.password || url.search || url.hash) {
     throw new Error(`${prefix}BASE_URL must be an HTTP(S) API base ending in /v1`);
   }
   const hostname = url.hostname.toLowerCase();
-  if (!noProxyHosts().some((part) => part === hostname || part === `.${hostname}` || part === '*')) {
+  if (!noProxyHosts().some((part) => part === hostname || part === `.${hostname}` || part === "*")) {
     throw new Error(`NO_PROXY must include the internal LLM host ${hostname}`);
   }
   const apiKey = env("API_KEY")?.trim();
+  const legacyModel = env("MODEL")?.trim();
   return {
-    baseUrl: url.toString().replace(/\/$/u, ''),
-    model,
+    id: `server-${index}`,
+    label: serverLabel(url),
+    baseUrl: url.toString().replace(/\/$/u, ""),
     contextWindow: requiredPositiveInt(env("CONTEXT_WINDOW"), `${prefix}CONTEXT_WINDOW`),
     maxTokens: requiredPositiveInt(env("MAX_TOKENS"), `${prefix}MAX_TOKENS`),
     vision: requiredBoolean(env("VISION"), `${prefix}VISION`),
     reasoning: requiredBoolean(env("REASONING"), `${prefix}REASONING`),
     ...(apiKey ? { apiKey } : {}),
+    ...(legacyModel ? { legacyModel } : {}),
   };
 }
 
-/** Every configured office model, model 1 first. Model names must differ:
- *  a session stores the name it was started with. */
-export function officeModels(): OfficeModelConfig[] {
-  const models = [officeModelFrom("LLM_")];
+/** Configured model servers. A numbered block only needs a BASE_URL plus
+ * one server-level capability profile; model IDs are discovered. */
+export function officeServers(): OfficeServerConfig[] {
+  const servers = [officeServerFrom("LLM_", 1)];
   for (let n = 2; n <= MAX_OFFICE_MODELS; n++) {
-    if (!process.env[`LLM_${n}_BASE_URL`]?.trim() && !process.env[`LLM_${n}_MODEL`]?.trim()) break;
-    models.push(officeModelFrom(`LLM_${n}_`));
+    if (!process.env[`LLM_${n}_BASE_URL`]?.trim()) break;
+    servers.push(officeServerFrom(`LLM_${n}_`, n));
   }
-  const seen = new Set<string>();
-  for (const m of models) {
-    if (seen.has(m.model)) throw new Error(`Model name ${m.model} is configured twice; each LLM_<n>_MODEL must differ`);
-    seen.add(m.model);
+  return servers;
+}
+
+export function officeModelId(serverId: string, upstreamId: string): string {
+  return `${serverId}${OFFICE_MODEL_SEPARATOR}${upstreamId}`;
+}
+
+export function parseOfficeModelId(id: string): { serverId: string; upstreamId: string } | null {
+  const at = id.indexOf(OFFICE_MODEL_SEPARATOR);
+  if (at <= 0 || at === id.length - OFFICE_MODEL_SEPARATOR.length) return null;
+  return { serverId: id.slice(0, at), upstreamId: id.slice(at + OFFICE_MODEL_SEPARATOR.length) };
+}
+
+export function readOfficeRegistry(): OfficeRegistrySnapshot {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(MODEL_REGISTRY_FILE, "utf8")) as OfficeRegistrySnapshot;
+    if (parsed?.version === 1 && parsed.servers && typeof parsed.servers === "object") return parsed;
+  } catch {
+    // Missing/corrupt cache falls back to legacy env model IDs.
+  }
+  return { version: 1, servers: {} };
+}
+
+/** All discovered models, with legacy LLM[_n]_MODEL as a migration seed
+ * until the first successful reload for that server. */
+export function officeModels(): OfficeModelConfig[] {
+  const snapshot = readOfficeRegistry();
+  const models: OfficeModelConfig[] = [];
+  for (const server of officeServers()) {
+    const discovered = snapshot.servers[server.id]?.models ?? (server.legacyModel ? [server.legacyModel] : []);
+    for (const upstreamModel of [...new Set(discovered)].sort((a, b) => a.localeCompare(b))) {
+      models.push({ ...server, model: officeModelId(server.id, upstreamModel), upstreamModel });
+    }
   }
   return models;
 }
 
-/** One configured model by name; undefined when it is not (or no longer) configured. */
+/** Accepts the composite id and uniquely-resolvable legacy raw ids. */
 export function officeModel(name: string): OfficeModelConfig | undefined {
-  return officeModels().find((m) => m.model === name);
+  const models = officeModels();
+  const exact = models.find((model) => model.model === name);
+  if (exact) return exact;
+  const matches = models.filter((model) => model.upstreamModel === name);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function officeConfig(): OfficeConfig {
-  const first = officeModelFrom("LLM_");
-  const sessionSecret = process.env.SESSION_SECRET?.trim() ?? '';
-  if (sessionSecret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters');
+  const first = officeServers()[0]!;
+  const sessionSecret = process.env.SESSION_SECRET?.trim() ?? "";
+  if (sessionSecret.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
   const llmToolMode = process.env.LLM_TOOL_MODE?.trim();
   if (llmToolMode !== "native" && llmToolMode !== "prompt") throw new Error("LLM_TOOL_MODE must be native or prompt");
   return {
     llmBaseUrl: first.baseUrl,
-    llmModel: first.model,
+    llmModel: officeModels()[0]?.model ?? "",
     llmContextWindow: first.contextWindow,
     llmMaxTokens: first.maxTokens,
     llmVision: first.vision,
@@ -119,21 +173,25 @@ export function officeConfig(): OfficeConfig {
     ...(process.env.VISION_BASE_URL?.trim() ? { visionBaseUrl: process.env.VISION_BASE_URL.trim() } : {}),
     ...(process.env.VISION_MODEL?.trim() ? { visionModel: process.env.VISION_MODEL.trim() } : {}),
     ...(process.env.VISION_API_KEY?.trim() ? { visionApiKey: process.env.VISION_API_KEY.trim() } : {}),
-    port: positiveInt(process.env.PORT, 3000, 'PORT'),
+    port: positiveInt(process.env.PORT, 3000, "PORT"),
     sessionSecret,
-    maxConcurrentLlm: positiveInt(process.env.MAX_CONCURRENT_LLM, 4, 'MAX_CONCURRENT_LLM'),
+    maxConcurrentLlm: positiveInt(process.env.MAX_CONCURRENT_LLM, 4, "MAX_CONCURRENT_LLM"),
     llmToolMode,
     quizAnswerCheck: process.env.QUIZ_ANSWER_CHECK === undefined || process.env.QUIZ_ANSWER_CHECK.trim() === "" ? true : requiredBoolean(process.env.QUIZ_ANSWER_CHECK.trim(), "QUIZ_ANSWER_CHECK"),
   };
 }
 
-/** The default model pin (model 1): new sessions without a choice, notes
- *  extraction, picture reading, and sessions whose model is gone. */
+/** Legacy fallback used only outside an authenticated account scope. */
 export function fixedOfficeModelSpec(): { provider: "office"; id: string } {
-  return { provider: "office", id: officeConfig().llmModel };
+  const first = officeModels()[0];
+  if (!first) throw new Error("No office models discovered — reload models in Settings");
+  return { provider: "office", id: first.model };
 }
 
-/** A session's model pin: its stored model when still configured, else model 1. */
-export function officeModelSpecFor(name: string | undefined): { provider: "office"; id: string } {
-  return name !== undefined && officeModel(name) ? { provider: "office", id: name } : fixedOfficeModelSpec();
+export function officeModelSpecFor(name: string | undefined, fallback?: string): { provider: "office"; id: string } {
+  const selected = name ? officeModel(name) : undefined;
+  const defaultModel = fallback ? officeModel(fallback) : undefined;
+  const model = selected ?? defaultModel ?? officeModels()[0];
+  if (!model) throw new Error("No office models discovered — reload models in Settings");
+  return { provider: "office", id: model.model };
 }

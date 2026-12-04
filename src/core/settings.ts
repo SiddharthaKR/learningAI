@@ -211,6 +211,16 @@ export interface CustomEndpointSettings {
 	manualModels?: CustomEndpointModel[];
 }
 
+/** Per-account request defaults for one deployment-owned model server. */
+export interface OfficeServerPreferences {
+	thinking?: boolean;
+	temperature?: number;
+	topP?: number;
+	maxTokens?: number;
+	contextWindow?: number;
+	vision?: boolean;
+}
+
 /** The `models` settings section (owner decision 2026-09-20: a dedicated
  *  section — slots are engine-level choices, not one session's). All slots
  *  optional: an absent slot means every role of its tier runs whatever the
@@ -220,6 +230,10 @@ export interface ModelsSettings {
 	cheap?: ModelSlot;
 	vision?: ModelSlot;
 	customEndpoint?: CustomEndpointSettings;
+	/** Composite office model id (`server-id::upstream-id`). */
+	defaultModel?: string;
+	/** Per-account defaults keyed by stable deployment server id. */
+	servers?: Record<string, OfficeServerPreferences>;
 }
 
 /** First-run gate (model-slots wave, owner 2026-09-20): the app refuses
@@ -529,6 +543,23 @@ function sanitizeModels(raw: Record<string, unknown>): ModelsSettings {
 			if (manualModels.length) customEndpoint.manualModels = manualModels;
 		}
 		if (customEndpoint.baseUrl || customEndpoint.manualModels?.length) out.customEndpoint = customEndpoint;
+	}
+	if (typeof raw.defaultModel === "string" && raw.defaultModel.trim()) out.defaultModel = raw.defaultModel.trim();
+	if (raw.servers !== null && typeof raw.servers === "object" && !Array.isArray(raw.servers)) {
+		const servers: Record<string, OfficeServerPreferences> = {};
+		for (const [serverId, value] of Object.entries(raw.servers as Record<string, unknown>)) {
+			if (!serverId.trim() || value === null || typeof value !== "object" || Array.isArray(value)) continue;
+			const source = value as Record<string, unknown>;
+			const preferences: OfficeServerPreferences = {};
+			if (typeof source.thinking === "boolean") preferences.thinking = source.thinking;
+			if (typeof source.vision === "boolean") preferences.vision = source.vision;
+			if (typeof source.temperature === "number" && Number.isFinite(source.temperature)) preferences.temperature = clamp(source.temperature, 0, 2);
+			if (typeof source.topP === "number" && Number.isFinite(source.topP)) preferences.topP = clamp(source.topP, 0, 1);
+			if (typeof source.maxTokens === "number" && Number.isSafeInteger(source.maxTokens) && source.maxTokens > 0) preferences.maxTokens = source.maxTokens;
+			if (typeof source.contextWindow === "number" && Number.isSafeInteger(source.contextWindow) && source.contextWindow > 0) preferences.contextWindow = source.contextWindow;
+			if (Object.keys(preferences).length) servers[serverId] = preferences;
+		}
+		if (Object.keys(servers).length) out.servers = servers;
 	}
 	return out;
 }

@@ -24,6 +24,19 @@ export interface ModelCatalogEntry {
 	cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
 	contextWindow: number;
 	maxTokens: number;
+	/** Stable office server id and the upstream id sent on the wire. */
+	serverId?: string;
+	upstreamId?: string;
+	serverLabel?: string;
+}
+
+export interface OfficeServerCatalogEntry {
+	id: string;
+	label: string;
+	baseUrl: string;
+	models: string[];
+	updatedAt?: string;
+	error?: string;
 }
 
 /** The conversation agents' resolved default (BYOK, owner 2026-09-22): the
@@ -70,6 +83,7 @@ export interface ModelCatalogResponse {
 	/** Configured providers and their readiness. Keyless local/custom rows
 	 *  have no `envVar`; `available` is their latest discovery result. */
 	providers: CatalogProvider[];
+	servers?: OfficeServerCatalogEntry[];
 }
 
 /** One row of the providers surface. */
