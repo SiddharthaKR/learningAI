@@ -188,3 +188,15 @@ export function clampPanelWidth(width: number, containerWidth: number): number {
   const max = Math.max(MIN_PANEL_WIDTH, containerWidth * MAX_PANEL_SHARE);
   return Math.min(Math.max(width, MIN_PANEL_WIDTH), max);
 }
+
+/** Find area height (owner, 2026-12-04): a drag bar above the Find strip.
+ *  At the strip's own height the results pop up over the map (as before);
+ *  taller, they list inside the find area. Max 60% of the map column. */
+export const FIND_STRIP_HEIGHT = 48;
+const MAX_FIND_SHARE = 0.6;
+
+export function clampFindHeight(height: number, columnHeight: number): number {
+  if (!Number.isFinite(height)) return FIND_STRIP_HEIGHT;
+  const max = Math.max(FIND_STRIP_HEIGHT, columnHeight * MAX_FIND_SHARE);
+  return Math.min(Math.max(height, FIND_STRIP_HEIGHT), max);
+}

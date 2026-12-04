@@ -40,6 +40,7 @@
     "sectionTruncated": "Showing the first 12,000 characters.",
     "closePanel": "Close",
     "resizePanel": "Resize panel",
+    "resizeFind": "Resize find area",
     "citationPage": "page {n}",
     "citationSlide": "slide {n}",
     "citationLines": "lines {from}–{to}",
@@ -81,6 +82,7 @@
   "sidebar": {
     "open": "Open sidebar",
     "close": "Close sidebar",
+    "resize": "Resize sidebar",
     "home": "Home",
     "teaching": "Teaching",
     "practice": "Practice",

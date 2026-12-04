@@ -40,6 +40,7 @@
     "sectionTruncated": "最初の12,000文字を表示しています。",
     "closePanel": "閉じる",
     "resizePanel": "パネルの幅を変更",
+    "resizeFind": "検索エリアの高さを変更",
     "citationPage": "{n} ページ",
     "citationSlide": "スライド {n}",
     "citationLines": "{from}–{to} 行",
@@ -81,6 +82,7 @@
   "sidebar": {
     "open": "サイドバーを開く",
     "close": "サイドバーを閉じる",
+    "resize": "サイドバーの幅を変更",
     "home": "ホーム",
     "teaching": "学習",
     "practice": "練習",

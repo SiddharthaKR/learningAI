@@ -8,7 +8,9 @@ import { I18nProvider } from "../components/i18n-provider.tsx";
 import { KnowledgePage } from "../components/knowledge-page.tsx";
 import {
   ALL_SCOPES,
+  clampFindHeight,
   clampPanelWidth,
+  FIND_STRIP_HEIGHT,
   DEFAULT_PANEL_WIDTH,
   MIN_PANEL_WIDTH,
   countVisible,
@@ -224,4 +226,11 @@ it("clampPanelWidth keeps the reading panel between the minimum and 70% of the m
   assert.equal(clampPanelWidth(2000, 1000), 700);
   assert.equal(clampPanelWidth(Number.NaN, 1200), DEFAULT_PANEL_WIDTH);
   assert.equal(clampPanelWidth(500, 200), MIN_PANEL_WIDTH, "a tiny map still gets a usable panel");
+});
+
+it("clampFindHeight keeps the find area between one strip and 60% of the map column", () => {
+  assert.equal(clampFindHeight(200, 1000), 200);
+  assert.equal(clampFindHeight(10, 1000), FIND_STRIP_HEIGHT);
+  assert.equal(clampFindHeight(900, 1000), 600);
+  assert.equal(clampFindHeight(Number.NaN, 1000), FIND_STRIP_HEIGHT);
 });

@@ -14,8 +14,10 @@ import {
 import {
   ALL_SCOPES,
   SCOPE_COLORS,
+  clampFindHeight,
   clampPanelWidth,
   DEFAULT_PANEL_WIDTH,
+  FIND_STRIP_HEIGHT,
   countVisible,
   findSections,
   formatCitation,
@@ -59,6 +61,7 @@ type SectionState =
   | { status: "error" };
 
 const PANEL_WIDTH_KEY = "lh.knowledgeMap.panelWidth";
+const FIND_HEIGHT_KEY = "lh.knowledgeMap.findHeight";
 
 export function KnowledgeMap({ revision }: { revision: number }) {
   const copy = useI18n().knowledge;
@@ -80,6 +83,37 @@ export function KnowledgeMap({ revision }: { revision: number }) {
       if (stored > 0) setPanelWidth(clampPanelWidth(stored, mapAreaRef.current?.clientWidth ?? window.innerWidth));
     } catch { /* storage unavailable */ }
   }, []);
+  // Find area height (owner, 2026-12-04): drag bar above the Find strip.
+  const columnRef = useRef<HTMLDivElement>(null);
+  const [findHeight, setFindHeight] = useState(FIND_STRIP_HEIGHT);
+  useEffect(() => {
+    try {
+      const stored = Number(localStorage.getItem(FIND_HEIGHT_KEY));
+      if (stored > 0) setFindHeight(clampFindHeight(stored, columnRef.current?.clientHeight ?? window.innerHeight));
+    } catch { /* storage unavailable */ }
+  }, []);
+  const startFindDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const column = columnRef.current;
+    if (!column) return;
+    const handle = e.currentTarget;
+    try { handle.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+    let latest = findHeight;
+    const onMove = (ev: PointerEvent) => {
+      const rect = column.getBoundingClientRect();
+      latest = clampFindHeight(rect.bottom - ev.clientY, rect.height);
+      setFindHeight(latest);
+    };
+    const onUp = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      try { localStorage.setItem(FIND_HEIGHT_KEY, String(Math.round(latest))); } catch { /* storage unavailable */ }
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  };
   const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const area = mapAreaRef.current;
@@ -259,7 +293,8 @@ export function KnowledgeMap({ revision }: { revision: number }) {
   const citationSource = section.status === "ok" && section.section.citation ? section.section.citation : selected?.citation;
   const citationText = citationSource ? formatCitation(citationSource, copy) : "";
 
-  return <div className="relative flex min-h-[480px] min-w-0 flex-1 flex-col">
+  const findExpanded = findHeight > FIND_STRIP_HEIGHT;
+  return <div ref={columnRef} className="relative flex min-h-[480px] min-w-0 flex-1 flex-col">
     <div ref={mapAreaRef} className="relative min-h-0 flex-1 overflow-hidden">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
@@ -309,8 +344,18 @@ export function KnowledgeMap({ revision }: { revision: number }) {
       </aside>}
     </div>
 
-    {/* Bottom bar: find + counts */}
-    <div className="relative flex items-center gap-4 border-t border-border px-4 py-2 text-sm">
+    {/* Bottom bar: find + counts. The drag bar on its top edge sets its
+        height; taller than the strip, results list inside it. */}
+    <div style={{ height: findHeight }} className="relative flex shrink-0 flex-col border-t border-border px-4 py-2 text-sm">
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label={copy.resizeFind}
+        data-testid="knowledge-find-resize"
+        onPointerDown={startFindDrag}
+        className="absolute inset-x-0 -top-1 z-10 h-1.5 cursor-row-resize touch-none transition-colors hover:bg-ring/40"
+      />
+      <div className="flex items-center gap-4">
       <div className="relative w-64 max-w-full">
         <input
           type="search"
@@ -320,7 +365,7 @@ export function KnowledgeMap({ revision }: { revision: number }) {
           onChange={(e) => setQuery(e.target.value)}
           className="w-full rounded-md border border-border bg-background px-3 py-1.5 outline-none focus:ring-1 focus:ring-ring"
         />
-        {results.length > 0 && <ul className="absolute bottom-full left-0 z-10 mb-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-card shadow-lg">
+        {!findExpanded && results.length > 0 && <ul className="absolute bottom-full left-0 z-10 mb-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-card shadow-lg">
           {results.map((node) => <li key={node.id}>
             <button type="button" onClick={() => pick(node.id)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-accent">
               <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: SCOPE_COLORS[node.scope] }} />
@@ -330,6 +375,15 @@ export function KnowledgeMap({ revision }: { revision: number }) {
         </ul>}
       </div>
       <span className="ml-auto text-muted-foreground">{formatMessage(copy.mapCounts, { documents: counts.documents, sections: counts.sections })}</span>
+      </div>
+      {findExpanded && results.length > 0 && <ul data-testid="knowledge-find-results" className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-card">
+        {results.map((node) => <li key={node.id}>
+          <button type="button" onClick={() => pick(node.id)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-accent">
+            <span aria-hidden className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: SCOPE_COLORS[node.scope] }} />
+            <span className="min-w-0 truncate">{node.label}</span>
+          </button>
+        </li>)}
+      </ul>}
     </div>
   </div>;
 }
