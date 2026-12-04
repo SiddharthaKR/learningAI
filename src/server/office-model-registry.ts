@@ -10,6 +10,10 @@ export interface OfficeServerReloadStatus {
   models: string[];
   updatedAt?: string;
   error?: string;
+  contextWindow: number;
+  maxTokens: number;
+  vision: boolean;
+  reasoning: boolean;
 }
 
 let latestErrors: Record<string, string | undefined> = {};
@@ -39,6 +43,10 @@ export function officeServerStatuses(): OfficeServerReloadStatus[] {
     label: server.label,
     baseUrl: server.baseUrl,
     models: snapshot.servers[server.id]?.models ?? (server.legacyModel ? [server.legacyModel] : []),
+    contextWindow: server.contextWindow,
+    maxTokens: server.maxTokens,
+    vision: server.vision,
+    reasoning: server.reasoning,
     ...(snapshot.servers[server.id]?.updatedAt ? { updatedAt: snapshot.servers[server.id]!.updatedAt } : {}),
     ...(latestErrors[server.id] ? { error: latestErrors[server.id] } : {}),
   }));

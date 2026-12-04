@@ -47,12 +47,14 @@ import { notifySettingsSaved } from "@/components/settings-signal";
 import { Hint } from "@/components/ui/hint";
 import { AppearanceSection, GraphSection } from "./appearance-section.tsx";
 import { KeyboardSection } from "./keyboard-section.tsx";
+import { ModelsSection } from "./models-section.tsx";
 import { useI18n } from "@/components/i18n-provider";
 
 /** Owner (2026-09-20): hints earn their place — mechanics-explaining
  *  prose is out; only the keyboard note stays (storage location is a
  *  real question users ask). */
 const SECTIONS = [
+	{ id: "models" },
 	{ id: "appearance" },
 	{ id: "graph" },
 	{ id: "keyboard" },
@@ -140,6 +142,7 @@ export function SettingsDialogBody({
 }) {
 	const copy = useI18n().settingsUi;
 	const sectionLabels: Record<SectionId, string> = {
+		models: copy.models,
 		appearance: copy.appearance,
 		graph: copy.graph,
 		keyboard: copy.keyboard,
@@ -372,6 +375,14 @@ export function SettingsDialogBody({
 										onSectionChange={(next: AppearanceSettings) =>
 											void write("appearance", next)
 										}
+									/>
+								</SettingsSection>
+							)}
+							{active === "models" && (
+								<SettingsSection title={copy.models} testid="section-models">
+									<ModelsSection
+										models={record.models}
+										onSectionChange={(next: ModelsSettings) => void write("models", next)}
 									/>
 								</SettingsSection>
 							)}

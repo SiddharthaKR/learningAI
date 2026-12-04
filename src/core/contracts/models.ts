@@ -37,6 +37,10 @@ export interface OfficeServerCatalogEntry {
 	models: string[];
 	updatedAt?: string;
 	error?: string;
+	contextWindow: number;
+	maxTokens: number;
+	vision: boolean;
+	reasoning: boolean;
 }
 
 /** The conversation agents' resolved default (BYOK, owner 2026-09-22): the

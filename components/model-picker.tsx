@@ -146,7 +146,10 @@ export function ModelControl({
 	}, [readRecord]);
 
 	useSettingsSaved((section) => {
-		if (section === "models") readRecord();
+		if (section === "models") {
+			readRecord();
+			refresh();
+		}
 	});
 
 	// Dual-bound truth: chat mode displays the session's own record,
