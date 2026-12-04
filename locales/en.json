@@ -39,6 +39,8 @@
     "sectionNotFound": "This section is no longer available.",
     "sectionTruncated": "Showing the first 12,000 characters.",
     "closePanel": "Close",
+    "resizePanel": "Resize panel",
+    "resizeFind": "Resize find area",
     "citationPage": "page {n}",
     "citationSlide": "slide {n}",
     "citationLines": "lines {from}–{to}",
@@ -80,6 +82,7 @@
   "sidebar": {
     "open": "Open sidebar",
     "close": "Close sidebar",
+    "resize": "Resize sidebar",
     "home": "Home",
     "teaching": "Teaching",
     "practice": "Practice",
@@ -619,6 +622,7 @@
     "baseRingRadius": "Base ring radius",
     "sessions": "Sessions",
     "noSessions": "No sessions recorded.",
+    "droppedWhilePolishing": "Dropped while polishing ({count})",
     "viewGraph": "Graph view",
     "viewTable": "Table view",
     "statement": "Statement",
@@ -729,7 +733,18 @@
   },
   "notesImport": {
     "invalidResponse": "Invalid import response. Please retry the file.",
-    "requestFailed": "Import request failed (HTTP {status}){detail}. Please retry the file."
+    "requestFailed": "Import request failed (HTTP {status}){detail}. Please retry the file.",
+    "dialogTitle": "Import notes",
+    "tabFiles": "Files",
+    "tabPaste": "Paste text",
+    "chooseFiles": "Choose files…",
+    "filesHint": "Markdown or text files. Each file becomes linked ideas in your graph.",
+    "pasteTitle": "Title",
+    "pasteTitlePlaceholder": "e.g. Installing the toolchain",
+    "pasteText": "Text",
+    "pasteTextPlaceholder": "Paste a chat, notes or the commands you ran…",
+    "addToGraph": "Add to graph",
+    "close": "Close"
   },
   "admin": {
     "title": "Administration",

@@ -476,6 +476,21 @@ describe("the merger (mergeFindings)", () => {
 		assert.equal(snap.sessions["src_snapfixture"], undefined, "a notes source is never a chat session");
 	});
 
+	it("carries a pasted source's dropped-items list in the snapshot; plain files carry none", () => {
+		graphStore.upsertSource({ id: "src_pastefixture", filePath: "wget setup", importedAt: "2026-12-04T00:00:00.000Z", skipped: ["'thanks!': filler"] });
+		mergeFindings(
+			"src_pastefixture",
+			{ propositions: [{ id: "p1", name: "Resumable download", statement: "wget -c resumes a partial download.", aliases: [] }], chains: [] },
+			{ links: [] },
+			graphDeps,
+			{ foldedAt: "2026-12-04T00:00:00.000Z" },
+		);
+		const snap = graphSnapshot(graphDeps);
+		assert.equal(snap.fileSources["src_pastefixture"], "wget setup");
+		assert.deepEqual(snap.sourceSkipped["src_pastefixture"], ["'thanks!': filler"]);
+		assert.equal(snap.sourceSkipped["src_snapfixture"], undefined);
+	});
+
 	it("reads the sources map once per snapshot, however many notes sources the graph names", () => {
 		const ids = ["src_snaponce_a", "src_snaponce_b", "src_snaponce_c"];
 		for (const [i, id] of ids.entries()) {

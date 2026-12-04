@@ -258,6 +258,8 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 	verifier: "cheap",
 	visualMaker: "vision",
 	pdfReader: "vision",
+	// The paste polisher (owner, 2026-12-04): "what produces good results".
+	cleaner: "strong",
 };
 
 /** General settings — app-level behavior. Version DISPLAY and plans login

@@ -7,7 +7,7 @@
  * defaults) applies at the capture.
  */
 
-import type { Usage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { TSchema } from "typebox";
 import { invalidInputResult, toToolResult } from "../tool-execute.ts";
@@ -115,35 +115,40 @@ export async function runSubmitAgent<T>(opts: {
 	validate?: (value: T) => string | null;
 }): Promise<T> {
 	let submitted: T | undefined;
-	const result = await runSubagent(
-		[
-			// healToolRecord (owner, 2026-10-09): the standard argument heal
+	const tools = [
+		// healToolRecord (owner, 2026-10-09): the standard argument heal
 		// over the extra tools (the auditor's graph set) — same as every
 		// registry.
 		...(opts.extraTools ? Object.values(healToolRecord(opts.extraTools)) : []),
-			{
-				name: opts.toolName,
-				label: opts.toolName,
-				description: opts.toolDescription,
-				parameters: opts.parameters,
-				prepareArguments: (args) =>
-					// The standard heal composes AFTER the caller's shim (the
-					// whitehead generalization, 2026-10-09) — extraction's
-					// healStringifiedArrays stays the inner pass.
-					healEncodedArguments(
-						opts.prepareArguments ? opts.prepareArguments(args) : args,
-						opts.parameters,
-					) as never,
-				execute: async (_toolCallId, input) => {
-					const value = opts.fill(input);
-					const problem = opts.validate?.(value) ?? null;
-					if (problem) return invalidInputResult(opts.toolName, [problem]);
-					submitted = value;
-					return toToolResult(submitted);
-				},
-			} satisfies AgentTool<any>,
-		],
 		{
+			name: opts.toolName,
+			label: opts.toolName,
+			description: opts.toolDescription,
+			parameters: opts.parameters,
+			prepareArguments: (args) =>
+				// The standard heal composes AFTER the caller's shim (the
+				// whitehead generalization, 2026-10-09) — extraction's
+				// healStringifiedArrays stays the inner pass.
+				healEncodedArguments(
+					opts.prepareArguments ? opts.prepareArguments(args) : args,
+					opts.parameters,
+				) as never,
+			execute: async (_toolCallId, input) => {
+				const value = opts.fill(input);
+				const problem = opts.validate?.(value) ?? null;
+				if (problem) return invalidInputResult(opts.toolName, [problem]);
+				submitted = value;
+				return toToolResult(submitted);
+			},
+		} satisfies AgentTool<any>,
+	];
+	// EMPTY-REPLY RETRY (owner, 2026-12-04): the office model sometimes
+	// answers with nothing at all — no text, no tool call — which ends the
+	// loop (it only continues on tool calls) and lost the whole run. Such a
+	// run is asked ONCE more from the start; any other non-submission fails
+	// as before.
+	for (let attempt = 1; attempt <= EMPTY_REPLY_ATTEMPTS; attempt++) {
+		const result = await runSubagent(tools, {
 			role: opts.role,
 			engine: opts.engine,
 			systemPrompt: opts.systemPrompt,
@@ -163,9 +168,22 @@ export async function runSubmitAgent<T>(opts: {
 					message.content.filter((c) => c.type === "toolCall").map((c) => (c as { name: string }).name).join(", ") || "(none)",
 				),
 			shouldStop: (_message, toolResults) => toolResults.some((r) => r.toolName === opts.toolName && !r.isError),
-		},
-	);
-	void result;
-	if (!submitted) throw new Error(opts.neverSubmitted);
-	return submitted;
+		});
+		if (submitted) return submitted;
+		if (opts.signal?.aborted || !endedEmpty(result.newMessages)) break;
+		if (attempt < EMPTY_REPLY_ATTEMPTS) console.info(`[${opts.role}] empty reply — asking once more`);
+	}
+	throw new Error(opts.neverSubmitted);
+}
+
+/** Attempts for a run whose model replied with nothing (owner: retry once). */
+const EMPTY_REPLY_ATTEMPTS = 2;
+
+/** True when the run's last assistant message carried no tool call and no
+ *  visible text (empty content, blank text, or thinking only). */
+export function endedEmpty(messages: readonly unknown[]): boolean {
+	const assistants = messages.filter((m) => (m as { role?: string }).role === "assistant") as AssistantMessage[];
+	const last = assistants.at(-1);
+	if (!last) return true;
+	return last.content.every((c) => c.type === "thinking" || (c.type === "text" && c.text.trim().length === 0));
 }

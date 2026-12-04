@@ -64,7 +64,7 @@
  */
 
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { NotesImportErrors, useNotesImport } from "@/components/notes-import.tsx";
+import { NotesImportDialog, NotesImportErrors, useNotesImport } from "@/components/notes-import.tsx";
 import Link from "next/link";
 import { ChevronDownIcon, FileTextIcon, HistoryIcon, ListTreeIcon, Loader2Icon, PencilIcon, SearchIcon, SettingsIcon, TableIcon, UploadIcon, WaypointsIcon } from "lucide-react";
 import { EditNodeDialog } from "@/components/edit-node-dialog";
@@ -844,6 +844,7 @@ export function GraphChromeRow({
 	searchInputRef,
 	fileInputRef,
 	onImportFiles,
+	onOpenImport,
 	settings,
 	changeSettings,
 	onOpenChains,
@@ -861,6 +862,8 @@ export function GraphChromeRow({
 	searchInputRef: React.RefObject<HTMLInputElement | null>;
 	fileInputRef: React.RefObject<HTMLInputElement | null>;
 	onImportFiles: (files: FileList | null) => void;
+	/** Opens the Import notes dialog (Files / Paste text tabs). */
+	onOpenImport: () => void;
 	settings: GraphRenderSettings;
 	changeSettings: (update: (cur: RenderSettings) => RenderSettings) => void;
 	/** Opens the chain table overlay (the chains-overlay plan,
@@ -937,7 +940,7 @@ export function GraphChromeRow({
 					<button
 						type="button"
 						disabled={importing}
-						onClick={() => fileInputRef.current?.click()}
+						onClick={onOpenImport}
 						data-testid="import-notes"
 					className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent disabled:opacity-50"
 				>
@@ -1153,7 +1156,8 @@ export function GraphView({
 			setTimeout(() => refreshActivity(), 600);
 		},
 	});
-	const { importing, onImportFiles } = notesImport;
+	const { importing, onImportFiles, onImportText } = notesImport;
+	const [importOpen, setImportOpen] = useState(false);
 
 	// Background pipeline status: read /api/graph/status; whenever a run
 	// LEAVES the feed (finished / aborted / failed), refetch the graph.
@@ -1681,6 +1685,7 @@ export function GraphView({
 					searchInputRef={searchInputRef}
 					fileInputRef={fileInputRef}
 					onImportFiles={onImportFiles}
+					onOpenImport={() => setImportOpen(true)}
 					settings={settings}
 					changeSettings={changeSettings}
 					onOpenChains={() => setChainsOpen(true)}
@@ -1689,6 +1694,13 @@ export function GraphView({
 			</div>
 
 			<NotesImportErrors errors={notesImport.errors} />
+			<NotesImportDialog
+				open={importOpen}
+				importing={importing}
+				onClose={() => setImportOpen(false)}
+				onPickFiles={() => fileInputRef.current?.click()}
+				onImportText={onImportText}
+			/>
 			{/* Top-right tail (owner, 2026-09-20): the pipeline cost number —
 			    just a number, hover-highlighted, dropdown breakdown — then
 			    the running-pipeline pills under it. Lives BELOW the actions
@@ -1766,12 +1778,27 @@ export function GraphView({
 								// An imported-notes file: a STATIC entry — the path,
 								// plain text, never a link (no session to open).
 								if (snapshot?.fileSources?.[sourceId] !== undefined) {
+									const dropped = snapshot.sourceSkipped?.[sourceId] ?? [];
 									return (
-										<div key={sourceId} className="flex items-center gap-1.5">
-											<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
-											<span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm text-muted-foreground">
-												{snapshot.fileSources[sourceId]}
-											</span>
+										<div key={sourceId} className="flex flex-col">
+											<div className="flex items-center gap-1.5">
+												<FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
+												<span className="min-w-0 flex-1 truncate px-2 py-1.5 text-sm text-muted-foreground">
+													{snapshot.fileSources[sourceId]}
+												</span>
+											</div>
+											{/* Pasted text (owner, 2026-12-04): what the polisher
+											    dropped — read-only, collapsed by default. */}
+											{dropped.length > 0 && (
+												<details data-testid="source-dropped" className="ml-5 px-2 text-xs text-muted-foreground">
+													<summary className="cursor-pointer select-none">
+														{formatMessage(copy.droppedWhilePolishing, { count: dropped.length })}
+													</summary>
+													<ul className="mt-1 list-disc space-y-0.5 pl-4">
+														{dropped.map((item, i) => <li key={i}>{item}</li>)}
+													</ul>
+												</details>
+											)}
 										</div>
 									);
 								}

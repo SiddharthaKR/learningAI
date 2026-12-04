@@ -14,6 +14,10 @@ import { describe, it, it as test } from "node:test";
 import {
 	applyClusterLabels,
 	arrowGeometry,
+	contractToward,
+	dragLinkStrength,
+	DRAG_LINK_STRENGTH,
+	OPEN_SETTLE_PULL,
 	isImpNodeId,
 	boxBlurRound,
 	fitTransform,
@@ -412,5 +416,29 @@ describe("applyClusterLabels (the label-only rename channel)", () => {
 			W, MAXL, measure,
 		);
 		assert.equal(changed, false);
+	});
+});
+
+describe("open settle (owner, 2026-12-04: spring into place on open)", () => {
+	test("contractToward pulls every node toward the center by the factor, in place", () => {
+		const nodes = [{ x: 10, y: 0 }, { x: -10, y: 20 }, { x: 0, y: 0 }];
+		contractToward(nodes, { x: 0, y: 0 }, 0.5);
+		assert.deepEqual(nodes, [{ x: 5, y: 0 }, { x: -5, y: 10 }, { x: 0, y: 0 }]);
+	});
+
+	test("the open pull is a visible but partial contraction", () => {
+		assert.ok(OPEN_SETTLE_PULL > 0 && OPEN_SETTLE_PULL < 1);
+	});
+});
+
+describe("drag springs (owner, 2026-12-04: neighbours follow a dragged node)", () => {
+	test("links touching the dragged node get at least the drag strength", () => {
+		assert.equal(dragLinkStrength(0.05, true), DRAG_LINK_STRENGTH);
+		assert.equal(dragLinkStrength(0.05, false), 0.05, "other links keep their layout strength");
+	});
+
+	test("an already-stiffer link is never weakened, and the drag strength stays stable (≤ 1)", () => {
+		assert.equal(dragLinkStrength(0.95, true), 0.95);
+		assert.ok(DRAG_LINK_STRENGTH > 0.3 && DRAG_LINK_STRENGTH <= 1);
 	});
 });

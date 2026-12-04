@@ -102,6 +102,9 @@ export interface NotesSource {
 	/** The run's usage log — same append-only discipline as
 	 *  ChatRecord.extractions, idempotent per startedAt. */
 	extractions?: ExtractionRunUsage[];
+	/** Pasted text only (owner, 2026-12-04): what the polisher dropped,
+	 *  one line each ("what: why"), shown read-only on the detail card. */
+	skipped?: string[];
 }
 
 /** What one cluster-naming refresh did — the namer's ClusterRefreshStats,
@@ -350,6 +353,9 @@ export interface GraphSnapshot {
 	 *  graph (the format-agnostic front door): a static provenance entry —
 	 *  the detail card shows the path as plain text, not a link. */
 	fileSources: Record<string, string>;
+	/** srcId → what the paste polisher dropped (owner, 2026-12-04), only
+	 *  for pasted sources that dropped something; read-only on the card. */
+	sourceSkipped: Record<string, string[]>;
 	/** nodeId → chatIds that touched the node (click-through provenance). */
 	nodeSessions: Record<string, string[]>;
 	/** Birth-session communities (core/session-clusters.ts: each

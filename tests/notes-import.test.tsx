@@ -6,7 +6,7 @@ import { afterEach, it } from "node:test";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
-import { NotesImportErrors, parseNotesImportResults, postNotesImport, useNotesImport, type NotesImportResult } from "../components/notes-import.tsx";
+import { canAddPaste, NotesImportDialog, NotesImportErrors, parseNotesImportResults, postNotesImport, useNotesImport, type NotesImportResult } from "../components/notes-import.tsx";
 
 // Real hook/React state, isolated DOM and wholly stubbed import transport.
 const dom = parseHTML("<html><body></body></html>");
@@ -97,7 +97,7 @@ for (const outcome of ["completed", "failed", "partial", "aborted", "busy"] as c
 	assert.equal(finishes, 1);
 	const html = host!.innerHTML;
 	assert.doesNotMatch(html, /<button|<section|<ul|border|bg-card|rounded|shadow|Retry|Dismiss|Import complete|new propositions|Saved changes|Import stopped|already being imported/);
-	assert.deepEqual(Object.keys(current).sort(), ["errors", "importing", "onImportFiles"], "no retained rows, Files, retry or dismiss API");
+	assert.deepEqual(Object.keys(current).sort(), ["errors", "importing", "onImportFiles", "onImportText"], "no retained rows, Files, retry or dismiss API");
 	if (outcome === "completed") {
 		assert.equal(html, "");
 		assert.deepEqual(current.errors, []);
@@ -197,4 +197,77 @@ it("actual attempts clear errors immediately, guard synchronous reentry, preserv
 	assert.equal(starts, 3);
 	assert.equal(finishes, 3);
 	assert.equal(host!.innerHTML, "");
+});
+
+// ── Paste text (owner, 2026-12-04): a pasted note is one titled text file ──
+
+it("onImportText posts the trimmed title and the raw text to the paste route", async () => {
+	let url = ""; let body: unknown;
+	globalThis.fetch = async (u, init) => {
+		url = String(u);
+		assert.equal(init?.method, "POST");
+		body = JSON.parse(String(init?.body));
+		return Response.json({ results: [{ ...completed(), filePath: "wget setup" }] });
+	};
+	await mount();
+	await act(async () => { current.onImportText("  wget setup  ", "ran: wget -c url\n"); });
+	assert.equal(url, "/api/graph/import-paste");
+	assert.deepEqual(body, { title: "wget setup", text: "ran: wget -c url\n" });
+	assert.deepEqual(current.errors, []);
+	assert.equal(starts, 1);
+	assert.equal(finishes, 1);
+});
+
+it("onImportText shows a failed paste as an error under its title", async () => {
+	globalThis.fetch = async () => Response.json({ results: [{ requestIndex: 0, filePath: "wget setup", ok: false, outcome: "failed", error: "Cleanup failed" }] });
+	await mount();
+	await act(async () => { current.onImportText("wget setup", "x"); });
+	assert.deepEqual(current.errors, ["wget setup: Cleanup failed"]);
+});
+
+it("onImportText ignores a blank title or blank text", async () => {
+	let requests = 0;
+	globalThis.fetch = async () => { requests++; return Response.json({ results: [] }); };
+	await mount();
+	await act(async () => { current.onImportText("   ", "text"); });
+	await act(async () => { current.onImportText("title", " \n "); });
+	assert.equal(requests, 0);
+});
+
+it("canAddPaste needs a non-blank title and non-blank text", () => {
+	assert.equal(canAddPaste("", "x"), false);
+	assert.equal(canAddPaste("t", ""), false);
+	assert.equal(canAddPaste("  ", "x"), false);
+	assert.equal(canAddPaste("t", " \n"), false);
+	assert.equal(canAddPaste("t", "x"), true);
+});
+
+it("dialog shows Files and Paste text tabs; closed renders nothing", () => {
+	const noop = () => {};
+	assert.equal(renderToStaticMarkup(<NotesImportDialog open={false} importing={false} onClose={noop} onPickFiles={noop} onImportText={noop} />), "");
+	const html = renderToStaticMarkup(<NotesImportDialog open importing={false} onClose={noop} onPickFiles={noop} onImportText={noop} />);
+	assert.match(html, /role="dialog"/);
+	assert.match(html, /data-testid="notes-import-tab-files"/);
+	assert.match(html, /data-testid="notes-import-tab-paste"/);
+	assert.match(html, /data-testid="notes-import-choose-files"/);
+});
+
+it("Paste tab: Add to graph is disabled until title and text are filled, then submits and closes", async () => {
+	const calls: [string, string][] = [];
+	let closed = 0;
+	host = document.createElement("div");
+	document.body.appendChild(host);
+	root = createRoot(host);
+	await act(async () => {
+		root!.render(<NotesImportDialog open importing={false} onClose={() => { closed++; }} onPickFiles={() => {}} onImportText={(t, x) => { calls.push([t, x]); }} initialTab="paste" initialTitle="wget setup" initialText="" />);
+	});
+	const add = () => host!.querySelector('[data-testid="notes-import-add"]') as HTMLButtonElement;
+	assert.equal(add().hasAttribute("disabled"), true);
+	await act(async () => {
+		root!.render(<NotesImportDialog open importing={false} onClose={() => { closed++; }} onPickFiles={() => {}} onImportText={(t, x) => { calls.push([t, x]); }} initialTab="paste" initialTitle="wget setup" initialText="wget -c url" key="filled" />);
+	});
+	assert.equal(add().hasAttribute("disabled"), false);
+	await act(async () => { add().click(); });
+	assert.deepEqual(calls, [["wget setup", "wget -c url"]]);
+	assert.equal(closed, 1);
 });
