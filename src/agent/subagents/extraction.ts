@@ -31,6 +31,7 @@ import { batchRuns, coverageOf, messageViewLines } from "../../core/coverage.ts"
 import type { LhMessage } from "../../core/native-messages.ts";
 import { auditorGraphTools } from "../tools/graph.ts";
 import { runSubmitAgent, healExtractorArguments, healStringifiedArrays } from "./submit-agent.ts";
+import { runPasteCleaner } from "./paste-cleaner.ts";
 
 /**
  * The extraction pipeline (vision §1 construction, 2026-09-02 redesign;
@@ -788,6 +789,16 @@ export interface NotesImportInput {
 	filePath: string;
 	/** The file's raw content, VERBATIM — any format. */
 	text: string;
+	/** Pasted text only: what the polisher dropped, stored on the source. */
+	skipped?: string[];
+}
+
+/** Paste text (owner, 2026-12-04): a titled raw dump, polished before extraction. */
+export interface PasteImportInput {
+	/** Required title — the source's name (its identity, like a file path). */
+	title: string;
+	/** The raw paste, any format. */
+	text: string;
 }
 
 /** A notes import did not finish. Earlier graph writes and billed usage are
@@ -813,6 +824,10 @@ export interface ExtractionPipeline {
 	 *  path, so re-importing the same file re-runs extraction against the
 	 *  same source identity (mappings dedupe by it). */
 	importNotes(input: NotesImportInput): Promise<EmissionStats>;
+	/** Paste text (owner, 2026-12-04): polish the raw paste ingest-raw style
+	 *  (chunked, one polisher call per chunk), then importNotes the polished
+	 *  text under the title, keeping the dropped-items list on the source. */
+	importPaste(input: PasteImportInput): Promise<EmissionStats>;
 }
 
 /** pi's per-step usage, flattened to the persisted CallUsage fields
@@ -1480,8 +1495,8 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		inFlight.add(scopedKey(id));
 		try {
 			const importedAt = new Date().toISOString();
-			graphStore.upsertSource({ id, filePath: input.filePath, importedAt });
-			return await runNotesExtraction({ id, ...input, importedAt });
+			graphStore.upsertSource({ id, filePath: input.filePath, importedAt, ...(input.skipped ? { skipped: input.skipped } : {}) });
+			return await runNotesExtraction({ id, filePath: input.filePath, text: input.text, importedAt });
 		} catch (err) {
 			if (err instanceof NotesImportError || err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) throw err;
 			throw new NotesImportError("failed", { nodes: 0, chains: 0 }, err instanceof Error ? err.message : String(err), { cause: err });
@@ -1490,6 +1505,34 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		}
 	}
 
-	return { runExtraction, importNotes };
+	async function importPaste(input: PasteImportInput): Promise<EmissionStats> {
+		const title = input.title.trim();
+		const engine = stageEngine("cleaner");
+		if (!engine) throw new ModelsNotConfiguredError([ROLE_SLOT.cleaner]);
+		const refusal = deps.providerKeyMissing?.(engine.model.provider, ROLE_SLOT.cleaner);
+		if (refusal) throw new ProviderKeyMissingError(refusal.provider, refusal.slots);
+		// Same chunk budget as extraction: each polisher call's output stays
+		// under the model's output cap.
+		const chunkTokens = deps.getChunkTokens?.() ?? FACTORY_SETTINGS.graph.extractionChunkTokens;
+		const chunks = chunkNotes(input.text, chunkTokens);
+		console.info(`[paste ${title}] polish start — ${chunks.length} chunk(s)`);
+		const kept: string[] = [];
+		const skipped: string[] = [];
+		try {
+			for (const chunk of chunks) {
+				const cleaned = await withBgLlmSlot(undefined, () => runPasteCleaner(chunk, { engine }));
+				kept.push(cleaned.kept);
+				skipped.push(...cleaned.skipped);
+			}
+		} catch (err) {
+			const message = err instanceof Error ? err.message : String(err);
+			console.info(`[paste ${title}] polish failed — ${message}`);
+			throw new NotesImportError("failed", { nodes: 0, chains: 0 }, /polish/i.test(message) ? message : `Polishing failed: ${message}`, { cause: err });
+		}
+		console.info(`[paste ${title}] polish done — kept ${kept.join("").length} chars, skipped ${skipped.length} item(s)`);
+		return importNotes({ filePath: title, text: kept.join("\n\n"), skipped });
+	}
+
+	return { runExtraction, importNotes, importPaste };
 }
 
