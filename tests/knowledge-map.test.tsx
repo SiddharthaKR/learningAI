@@ -8,6 +8,9 @@ import { I18nProvider } from "../components/i18n-provider.tsx";
 import { KnowledgePage } from "../components/knowledge-page.tsx";
 import {
   ALL_SCOPES,
+  clampPanelWidth,
+  DEFAULT_PANEL_WIDTH,
+  MIN_PANEL_WIDTH,
   countVisible,
   findSections,
   formatCitation,
@@ -212,4 +215,13 @@ it("a 404 from the section endpoint shows the not-found message", async () => {
     await click(button(host, "Intro"));
     assert.ok(host.querySelector("aside")!.textContent!.includes(copy.sectionNotFound));
   });
+});
+
+// Reading panel drag (owner, 2026-12-04): width is the user's, within bounds.
+it("clampPanelWidth keeps the reading panel between the minimum and 70% of the map", () => {
+  assert.equal(clampPanelWidth(400, 1200), 400);
+  assert.equal(clampPanelWidth(50, 1200), MIN_PANEL_WIDTH);
+  assert.equal(clampPanelWidth(2000, 1000), 700);
+  assert.equal(clampPanelWidth(Number.NaN, 1200), DEFAULT_PANEL_WIDTH);
+  assert.equal(clampPanelWidth(500, 200), MIN_PANEL_WIDTH, "a tiny map still gets a usable panel");
 });

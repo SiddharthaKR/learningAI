@@ -14,6 +14,8 @@ import {
 import {
   ALL_SCOPES,
   SCOPE_COLORS,
+  clampPanelWidth,
+  DEFAULT_PANEL_WIDTH,
   countVisible,
   findSections,
   formatCitation,
@@ -56,6 +58,8 @@ type SectionState =
   | { status: "not_found" }
   | { status: "error" };
 
+const PANEL_WIDTH_KEY = "lh.knowledgeMap.panelWidth";
+
 export function KnowledgeMap({ revision }: { revision: number }) {
   const copy = useI18n().knowledge;
   const [data, setData] = useState<KnowledgeMapResponse | null>(null);
@@ -66,6 +70,38 @@ export function KnowledgeMap({ revision }: { revision: number }) {
   const [query, setQuery] = useState("");
   const [themeTick, setThemeTick] = useState(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // Reading panel width (owner, 2026-12-04): drag its left edge; remembered
+  // on this device. Storage may be blocked — the default then applies.
+  const mapAreaRef = useRef<HTMLDivElement>(null);
+  const [panelWidth, setPanelWidth] = useState(DEFAULT_PANEL_WIDTH);
+  useEffect(() => {
+    try {
+      const stored = Number(localStorage.getItem(PANEL_WIDTH_KEY));
+      if (stored > 0) setPanelWidth(clampPanelWidth(stored, mapAreaRef.current?.clientWidth ?? window.innerWidth));
+    } catch { /* storage unavailable */ }
+  }, []);
+  const startPanelDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const area = mapAreaRef.current;
+    if (!area) return;
+    const handle = e.currentTarget;
+    try { handle.setPointerCapture(e.pointerId); } catch { /* capture is best-effort */ }
+    let latest = panelWidth;
+    const onMove = (ev: PointerEvent) => {
+      const rect = area.getBoundingClientRect();
+      latest = clampPanelWidth(rect.right - ev.clientX, rect.width);
+      setPanelWidth(latest);
+    };
+    const onUp = () => {
+      handle.removeEventListener("pointermove", onMove);
+      handle.removeEventListener("pointerup", onUp);
+      handle.removeEventListener("pointercancel", onUp);
+      try { localStorage.setItem(PANEL_WIDTH_KEY, String(Math.round(latest))); } catch { /* storage unavailable */ }
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onUp);
+    handle.addEventListener("pointercancel", onUp);
+  };
   const rendererRef = useRef<GraphCanvasRenderer | null>(null);
 
   // Fetch on mount (the page mounts this on first open) and whenever the
@@ -224,7 +260,7 @@ export function KnowledgeMap({ revision }: { revision: number }) {
   const citationText = citationSource ? formatCitation(citationSource, copy) : "";
 
   return <div className="relative flex min-h-[480px] min-w-0 flex-1 flex-col">
-    <div className="relative min-h-0 flex-1 overflow-hidden">
+    <div ref={mapAreaRef} className="relative min-h-0 flex-1 overflow-hidden">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
 
       {/* Filter chips double as the legend */}
@@ -241,7 +277,16 @@ export function KnowledgeMap({ revision }: { revision: number }) {
         </button>)}
       </div>
 
-      {selected && <aside aria-label={selected.label} className="absolute bottom-0 right-0 top-0 w-64 overflow-y-auto border-l border-border bg-card p-4 text-sm shadow-lg">
+      {selected && <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={copy.resizePanel}
+        data-testid="knowledge-panel-resize"
+        onPointerDown={startPanelDrag}
+        style={{ right: panelWidth - 3 }}
+        className="absolute bottom-0 top-0 z-10 w-1.5 cursor-col-resize touch-none transition-colors hover:bg-ring/40"
+      />}
+      {selected && <aside aria-label={selected.label} style={{ width: panelWidth }} className="absolute bottom-0 right-0 top-0 overflow-y-auto border-l border-border bg-card p-4 text-sm shadow-lg">
         <div className="flex items-start justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">
             <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: SCOPE_COLORS[selected.scope] }} />

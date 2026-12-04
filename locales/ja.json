@@ -39,6 +39,7 @@
     "sectionNotFound": "このセクションは見つかりません。",
     "sectionTruncated": "最初の12,000文字を表示しています。",
     "closePanel": "閉じる",
+    "resizePanel": "パネルの幅を変更",
     "citationPage": "{n} ページ",
     "citationSlide": "スライド {n}",
     "citationLines": "{from}–{to} 行",

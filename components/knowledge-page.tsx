@@ -186,7 +186,7 @@ export function KnowledgePage({ initialDocuments, sharedDocuments = [], isAdmin 
     </li>;
   }
 
-  return <main className="flex min-w-0 flex-1 flex-col overflow-auto">
+  return <main className="flex h-full min-w-0 flex-1 flex-col overflow-auto">
     <header className="lh-drag flex items-center gap-3 border-b border-border px-6 py-4">
       <SidebarToggle />
       <h1 className="text-lg font-semibold">{copy.title}</h1>
