@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -17,4 +17,10 @@ process.env.LLM_TOOL_MODE ??= "native";
 process.env.QUIZ_ANSWER_CHECK ??= "false"; // tests never call a real model
 process.env.NO_PROXY ??= "127.0.0.1";
 process.env.SESSION_SECRET ??= "test-secret-for-local-suite-only-0123456789";
+// Models are only what a Settings → Reload found (no LLM_MODEL seed): give
+// the suite the reload result a live server-1 would report.
+writeFileSync(path.join(root, "model-registry.json"), JSON.stringify({
+	version: 1,
+	servers: { "server-1": { models: [process.env.LLM_MODEL], updatedAt: new Date(0).toISOString() } },
+}));
 process.on("exit", () => rmSync(root, { recursive: true, force: true }));

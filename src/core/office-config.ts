@@ -30,7 +30,6 @@ export interface OfficeServerConfig {
   vision: boolean;
   reasoning: boolean;
   apiKey?: string;
-  legacyModel?: string;
 }
 
 export interface OfficeModelConfig extends OfficeServerConfig {
@@ -42,7 +41,9 @@ export interface OfficeModelConfig extends OfficeServerConfig {
 
 export interface OfficeRegistrySnapshot {
   version: 1;
-  servers: Record<string, { models: string[]; updatedAt: string }>;
+  /** Per server: the last list it reported, and the error of its last reload
+   *  when that reload failed (a failed server lists no models). */
+  servers: Record<string, { models: string[]; updatedAt: string; error?: string }>;
 }
 
 export const MAX_OFFICE_MODELS = 20;
@@ -87,7 +88,6 @@ function officeServerFrom(prefix: string, index: number): OfficeServerConfig {
     throw new Error(`NO_PROXY must include the internal LLM host ${hostname}`);
   }
   const apiKey = env("API_KEY")?.trim();
-  const legacyModel = env("MODEL")?.trim();
   return {
     id: `server-${index}`,
     label: serverLabel(url),
@@ -97,7 +97,6 @@ function officeServerFrom(prefix: string, index: number): OfficeServerConfig {
     vision: requiredBoolean(env("VISION"), `${prefix}VISION`),
     reasoning: requiredBoolean(env("REASONING"), `${prefix}REASONING`),
     ...(apiKey ? { apiKey } : {}),
-    ...(legacyModel ? { legacyModel } : {}),
   };
 }
 
@@ -127,18 +126,25 @@ export function readOfficeRegistry(): OfficeRegistrySnapshot {
     const parsed = JSON.parse(fs.readFileSync(MODEL_REGISTRY_FILE, "utf8")) as OfficeRegistrySnapshot;
     if (parsed?.version === 1 && parsed.servers && typeof parsed.servers === "object") return parsed;
   } catch {
-    // Missing/corrupt cache falls back to legacy env model IDs.
+    // Missing/corrupt cache: nothing is available until Settings → Reload.
   }
   return { version: 1, servers: {} };
 }
 
-/** All discovered models, with legacy LLM[_n]_MODEL as a migration seed
- * until the first successful reload for that server. */
+/** A server's available models: what its last reload found, or nothing
+ *  when that reload failed or never ran (owner, 2026-12-04 — no seed from
+ *  LLM[_n]_MODEL, no stale list from a server that is down). */
+export function availableServerModels(snapshot: OfficeRegistrySnapshot, serverId: string): string[] {
+  const entry = snapshot.servers[serverId];
+  return entry && !entry.error ? entry.models : [];
+}
+
+/** All available models, per configured server. */
 export function officeModels(): OfficeModelConfig[] {
   const snapshot = readOfficeRegistry();
   const models: OfficeModelConfig[] = [];
   for (const server of officeServers()) {
-    const discovered = snapshot.servers[server.id]?.models ?? (server.legacyModel ? [server.legacyModel] : []);
+    const discovered = availableServerModels(snapshot, server.id);
     for (const upstreamModel of [...new Set(discovered)].sort((a, b) => a.localeCompare(b))) {
       models.push({ ...server, model: officeModelId(server.id, upstreamModel), upstreamModel });
     }

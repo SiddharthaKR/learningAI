@@ -18,6 +18,8 @@ process.env.SESSION_SECRET = "a-test-secret-longer-than-thirty-two-characters";
 const { createAccountStore } = await import("../src/server/accounts.ts");
 const { createSessionToken } = await import("../src/server/session-auth.ts");
 const chats = await import("../app/api/chats/route.ts");
+const { seedOfficeModels } = await import("./support/office-models.ts");
+seedOfficeModels({ "server-1": ["test-model"] });
 const oneChat = await import("../app/api/chats/[id]/route.ts");
 after(async () => { await rm(root, { recursive: true, force: true }); });
 
@@ -29,7 +31,7 @@ it("keeps chat creation, listing, and direct reads separate for two users", asyn
     method, headers: { cookie: `lh_session=${createSessionToken(id, process.env.SESSION_SECRET!)}`, ...(body ? { "content-type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const created = await chats.POST(request(alice.id, "http://office.test/api/chats", "POST", { title: "Alice topic" }));
+  const created = await chats.POST(request(alice.id, "http://office.test/api/chats", "POST", { title: "Alice topic", model: "test-model" }));
   assert.equal(created.status, 200);
   const { id } = await created.json();
   assert.equal((await oneChat.GET(request(bob.id, `http://office.test/api/chats/${id}`), { params: Promise.resolve({ id }) })).status, 404);

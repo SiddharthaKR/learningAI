@@ -14,6 +14,7 @@ import {
 	type JsonObject, type TranscriptContext, type Usage,
 } from "@earendil-works/pi-ai";
 import { piEngineForSpec, type PiEngine } from "../src/agent/models.ts";
+import { seedOfficeModels } from "./support/office-models.ts";
 import { runVisualMaker } from "../src/agent/subagents/visual-maker.ts";
 import { runPdfReaderAgent } from "../src/agent/subagents/pdf-reader.ts";
 import type { HeadlessApi } from "../src/agent/subagents/headless.ts";
@@ -185,6 +186,7 @@ describe("provider-neutral raw agent loops", { concurrency: false }, () => {
         NO_PROXY: "127.0.0.1", SESSION_SECRET: "office-test-secret-0123456789abcdef",
         LLM_API_KEY: "dummy-office-key",
       }, async () => {
+        seedOfficeModels({ "server-1": ["office-test", "test-model"] });
         const engine = piEngineForSpec({ provider: "office", id: "office-test", thinkingLevel: "off" });
         assert.equal(engine.model.api, "openai-completions");
         assert.equal(engine.model.baseUrl, "http://127.0.0.1:1234/v1");

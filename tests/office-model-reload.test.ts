@@ -40,15 +40,40 @@ describe("office model reload", () => {
     ]);
   });
 
-  it("updates successful servers and retains the failed server's last list", async () => {
+  it("lists nothing from a server whose last reload failed, and remembers the failure", async () => {
     await reloadOfficeModels(async () => response(["old"]));
     const statuses = await reloadOfficeModels(async (input) => {
       if (String(input).includes("172.20.1.158")) throw new Error("offline");
       return response(["new"]);
     });
     assert.deepEqual(statuses[0]?.models, ["new"]);
-    assert.deepEqual(statuses[1]?.models, ["old"]);
+    assert.deepEqual(statuses[1]?.models, []);
     assert.equal(statuses[1]?.error, "offline");
+    assert.deepEqual(officeModels().map((model) => model.model), ["server-1::new"]);
+    const saved = JSON.parse(fs.readFileSync(MODEL_REGISTRY_FILE, "utf8"));
+    assert.equal(saved.servers["server-2"].error, "offline", "a restart still knows the server failed");
+  });
+
+  it("lists a failed server again after a successful reload", async () => {
+    await reloadOfficeModels(async (input) => {
+      if (String(input).includes("172.20.1.158")) throw new Error("offline");
+      return response(["a"]);
+    });
+    const statuses = await reloadOfficeModels(async () => response(["a"]));
+    assert.equal(statuses[1]?.error, undefined);
+    assert.deepEqual(officeModels().map((model) => model.model), ["server-1::a", "server-2::a"]);
+  });
+
+  it("lists nothing before the first reload, even with LLM_MODEL set", () => {
+    const legacy1 = process.env.LLM_MODEL;
+    process.env.LLM_MODEL = "seeded";
+    process.env.LLM_2_MODEL = "seeded-2";
+    try {
+      assert.deepEqual(officeModels(), []);
+    } finally {
+      process.env.LLM_MODEL = legacy1;
+      delete process.env.LLM_2_MODEL;
+    }
   });
 
   it("keeps the catalog route usable before the first reload", () => {

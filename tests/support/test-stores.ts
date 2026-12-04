@@ -18,6 +18,13 @@ if (!fs.existsSync(accountFile)) {
     createdAt: new Date().toISOString(), passwordSalt: "", passwordHash: "",
   }] }));
 }
+// A test that moved LH_DATA_DIR gets the same reload result bootstrap gives.
+if (!fs.existsSync(config.MODEL_REGISTRY_FILE)) {
+  fs.writeFileSync(config.MODEL_REGISTRY_FILE, JSON.stringify({
+    version: 1,
+    servers: { "server-1": { models: [process.env.LLM_MODEL], updatedAt: new Date(0).toISOString() } },
+  }));
+}
 export const TEST_USER_ROOT = path.join(testRoot, "users", testUserId);
 Object.assign(config.PATHS, {
   data: testRoot,

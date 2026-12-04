@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MODEL_REGISTRY_FILE } from "../../config.ts";
-import { officeServers, readOfficeRegistry, type OfficeRegistrySnapshot } from "../core/office-config.ts";
+import { availableServerModels, officeServers, readOfficeRegistry, type OfficeRegistrySnapshot } from "../core/office-config.ts";
 
 export interface OfficeServerReloadStatus {
   id: string;
@@ -15,8 +15,6 @@ export interface OfficeServerReloadStatus {
   vision: boolean;
   reasoning: boolean;
 }
-
-let latestErrors: Record<string, string | undefined> = {};
 
 function modelIds(payload: unknown): string[] {
   if (!payload || typeof payload !== "object" || !Array.isArray((payload as { data?: unknown }).data)) {
@@ -38,25 +36,28 @@ function writeRegistry(snapshot: OfficeRegistrySnapshot): void {
 
 export function officeServerStatuses(): OfficeServerReloadStatus[] {
   const snapshot = readOfficeRegistry();
-  return officeServers().map((server) => ({
-    id: server.id,
-    label: server.label,
-    baseUrl: server.baseUrl,
-    models: snapshot.servers[server.id]?.models ?? (server.legacyModel ? [server.legacyModel] : []),
-    contextWindow: server.contextWindow,
-    maxTokens: server.maxTokens,
-    vision: server.vision,
-    reasoning: server.reasoning,
-    ...(snapshot.servers[server.id]?.updatedAt ? { updatedAt: snapshot.servers[server.id]!.updatedAt } : {}),
-    ...(latestErrors[server.id] ? { error: latestErrors[server.id] } : {}),
-  }));
+  return officeServers().map((server) => {
+    const entry = snapshot.servers[server.id];
+    return {
+      id: server.id,
+      label: server.label,
+      baseUrl: server.baseUrl,
+      models: availableServerModels(snapshot, server.id),
+      contextWindow: server.contextWindow,
+      maxTokens: server.maxTokens,
+      vision: server.vision,
+      reasoning: server.reasoning,
+      ...(entry?.updatedAt ? { updatedAt: entry.updatedAt } : {}),
+      ...(entry?.error ? { error: entry.error } : {}),
+    };
+  });
 }
 
-/** Refresh servers independently. A failure records status but never erases
- * the last successful list for that server. */
+/** Refresh servers independently. A failure is saved with the server, which
+ *  then lists no models until a later reload succeeds; its last list stays
+ *  in the file but is never offered. */
 export async function reloadOfficeModels(fetchFn: typeof fetch = fetch): Promise<OfficeServerReloadStatus[]> {
   const snapshot = readOfficeRegistry();
-  const errors: Record<string, string | undefined> = {};
   await Promise.all(officeServers().map(async (server) => {
     try {
       const response = await fetchFn(`${server.baseUrl}/models`, {
@@ -68,10 +69,13 @@ export async function reloadOfficeModels(fetchFn: typeof fetch = fetch): Promise
       if (models.length === 0) throw new Error("Server returned no models");
       snapshot.servers[server.id] = { models, updatedAt: new Date().toISOString() };
     } catch (error) {
-      errors[server.id] = error instanceof Error ? error.message : String(error);
+      snapshot.servers[server.id] = {
+        models: snapshot.servers[server.id]?.models ?? [],
+        updatedAt: new Date().toISOString(),
+        error: error instanceof Error ? error.message : String(error),
+      };
     }
   }));
   writeRegistry(snapshot);
-  latestErrors = errors;
   return officeServerStatuses();
 }
