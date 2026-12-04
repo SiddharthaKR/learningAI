@@ -12,6 +12,7 @@ process.env.NO_PROXY = `${process.env.NO_PROXY},172.20.1.158`;
 
 const { reloadOfficeModels } = await import("../src/server/office-model-registry.ts");
 const { officeModels } = await import("../src/core/office-config.ts");
+const { modelCatalog } = await import("../src/server/model-catalog.ts");
 
 beforeEach(() => {
   fs.rmSync(MODEL_REGISTRY_FILE, { force: true });
@@ -48,5 +49,21 @@ describe("office model reload", () => {
     assert.deepEqual(statuses[0]?.models, ["new"]);
     assert.deepEqual(statuses[1]?.models, ["old"]);
     assert.equal(statuses[1]?.error, "offline");
+  });
+
+  it("keeps the catalog route usable before the first reload", () => {
+    const legacy1 = process.env.LLM_MODEL;
+    const legacy2 = process.env.LLM_2_MODEL;
+    delete process.env.LLM_MODEL;
+    delete process.env.LLM_2_MODEL;
+    try {
+      const catalog = modelCatalog();
+      assert.deepEqual(catalog.models, []);
+      assert.equal(catalog.defaults, null);
+      assert.equal(catalog.servers?.length, 2);
+    } finally {
+      if (legacy1) process.env.LLM_MODEL = legacy1;
+      if (legacy2) process.env.LLM_2_MODEL = legacy2;
+    }
   });
 });

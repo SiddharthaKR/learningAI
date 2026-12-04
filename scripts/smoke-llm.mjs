@@ -1,5 +1,5 @@
 const base = process.env.LLM_BASE_URL?.trim();
-const model = process.env.LLM_MODEL?.trim();
+let model = process.env.LLM_MODEL?.trim();
 const key = process.env.LLM_API_KEY?.trim();
 const contextWindow = Number(process.env.LLM_CONTEXT_WINDOW);
 const maxTokens = Number(process.env.LLM_MAX_TOKENS);
@@ -10,8 +10,8 @@ function fail(message) {
   process.exitCode = 1;
 }
 
-if (!base || !model) {
-  fail('Set LLM_BASE_URL and LLM_MODEL in .env or the process environment.');
+if (!base) {
+  fail('Set LLM_BASE_URL in .env or the process environment.');
 } else if (!Number.isSafeInteger(contextWindow) || contextWindow < 1 || !Number.isSafeInteger(maxTokens) || maxTokens < 1) {
   fail('Set positive integer LLM_CONTEXT_WINDOW and LLM_MAX_TOKENS in .env or the process environment.');
 } else if (maxTokens >= contextWindow) {
@@ -56,6 +56,8 @@ if (!base || !model) {
       const modelsResponse = await fetch(modelsEndpoint, { headers, signal: AbortSignal.timeout(10_000) });
       if (!modelsResponse.ok) throw new Error(`HTTP ${modelsResponse.status}`);
       const models = await modelsResponse.json();
+      model ||= models?.data?.find((entry) => typeof entry?.id === 'string' && entry.id.trim())?.id;
+      if (!model) throw new Error('/models returned no model IDs');
       const selected = models?.data?.find((entry) => entry?.id === model);
       if (!selected) {
         console.warn(`smoke:llm: warning: ${model} is absent from /models; context limit could not be verified`);
@@ -68,7 +70,7 @@ if (!base || !model) {
         console.log(`smoke:llm: context window OK (${contextWindow} <= ${capacity})`);
       }
     } catch (error) {
-      if (error.message.startsWith('model max_model_len') || error.message === 'invalid max_model_len in /models') throw error;
+      if (!model || error.message.startsWith('model max_model_len') || error.message === 'invalid max_model_len in /models') throw error;
       console.warn(`smoke:llm: warning: /models unavailable (${error.message}); context limit could not be verified`);
     }
 

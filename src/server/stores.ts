@@ -104,7 +104,14 @@ export const writeRenderSettings = (value: unknown) => stores.renderSettingsStor
 export function effectiveSettings(): EffectiveSettings {
 	const record = stores.settingsStore.readSettings();
 	const effective = resolveSettings(record);
-	const fixed = defaultOfficeModelSpec();
+	let fixed: ReturnType<typeof defaultOfficeModelSpec> | null = null;
+	try {
+		fixed = defaultOfficeModelSpec();
+	} catch {
+		// An empty discovery cache is a valid setup state: Settings → Models
+		// must still render so the user can run the first reload.
+	}
+	if (!fixed) return effective;
 	for (const role of Object.keys(effective.agent.models) as Array<keyof typeof effective.agent.models>) {
 		effective.agent.models[role] = fixed;
 	}

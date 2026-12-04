@@ -1,108 +1,87 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lh_banner_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/lh_banner_light.png">
-    <img src="docs/assets/lh_banner_light.png" alt="LearnHarness" width="640">
-  </picture>
-</p>
+# LearnHarness
 
-<p align="center"><strong>An AI tutor for the office that runs on your own models.</strong></p>
+LearnHarness is a personal AI tutoring project. Give it a subject or goal and it probes your current understanding, builds a learning path, teaches each step, and checks your progress along the way.
 
-<p align="center">
-  <a href="#how-a-session-works">How it works</a> ·
-  <a href="#models">Models</a> ·
-  <a href="#setup">Setup</a> ·
-  <a href="DEPLOY.md">Deployment guide</a>
-</p>
-
-LearnHarness Office is a web app that teaches. Tell it what you want to learn. It first checks what you already know, then plans a path to your goal and teaches it one step at a time with questions you answer in the app. Everything runs inside the office: the models are your own (LM Studio, Ollama, or any OpenAI-compatible server), and chats, documents and the knowledge graph stay on the office server.
+The project runs with self-hosted or OpenAI-compatible models. Chats, uploaded documents, and the knowledge graph remain on the machine where the application is deployed.
 
 ## How a session works
 
-![Probing: the tutor asks diagnostic questions with answer options](docs/assets/probing.png)
+1. **Probe.** The tutor asks diagnostic questions to find the edge of your current understanding. Short probing moves on after the third answer; Long probing continues until the tutor has enough context. The mode is selected in Preferences.
+2. **Plan.** It creates a dependency map from your current knowledge to the learning goal. You can accept the plan or ask for changes.
+3. **Teach.** Each lesson step builds on earlier material and ends with a check question. Incorrect answers receive feedback before the lesson continues.
 
-1. **Probe.** The tutor asks a few diagnostic questions — options to click, or a box to type in — to find where your understanding ends. It does not explain while probing. With **Short** probing (the default) it moves on after your 3rd answer; with **Long** it keeps asking until it decides it knows enough. You choose in Preferences.
-2. **Plan.** It draws a dependency map from what you know to your goal and shows it to you. Say "let's start" (or steer it) to begin.
-3. **Teach.** Each step builds on the last: an explanation, then a check question. Wrong answers get feedback before the lesson moves on. You can type your thinking next to each answer, so the tutor sees how you reason, not just right or wrong.
+The application also supports Practice sessions for generated problems and Chat sessions for general questions and answers.
 
-![The plan: a dependency map from the learner's starting point to Ohm's law](docs/assets/plan.png)
+## Features
 
-Besides **Teaching**, there are **Practice** sessions (problems that draw on what you learned) and **Chat** sessions (plain questions and answers).
-
-## What else it does
-
-- **Web search** — with SearXNG configured, the tutor can search the web in the background and fold what it finds into the lesson (switch it on per session).
-- **Office knowledge** — upload PDF, PPTX, DOCX, Markdown or text files to a Personal or a Shared library; sessions can search them.
-- **Knowledge graph** — what you are taught is stored as propositions and reasoning chains, so later sessions can build on it.
-- **English and Japanese** — interface and teaching language are set per user.
-- **Preferences** — Reasoning on/off (slower, more careful answers) and Short/Long probing.
-- **Admin** — the account named in `LH_ADMIN_USERNAME` manages users and the shared library at `/admin`.
+- **Web search** — optionally use a configured SearXNG instance during a session.
+- **Document knowledge** — upload PDF, PPTX, DOCX, Markdown, or text files to personal or shared libraries and search them from a session.
+- **Knowledge graph** — store taught propositions and reasoning chains for use across later sessions.
+- **English and Japanese** — configure the interface and teaching language per user.
+- **Preferences** — control reasoning and probing behavior.
+- **User management** — an administrator account can manage users and the shared document library.
 
 ## Models
 
-![The new-session screen with the model dropdown](docs/assets/new-session.png)
+You can configure multiple OpenAI-compatible Chat Completions servers. In **Settings → Models**, choose **Reload models** to discover the IDs currently loaded on every server; no per-model registration is required. A learner selects a server-qualified model when starting a session, and that model remains assigned to the session.
 
-You can configure several models, each on its own server. Learners pick one by name on the new-session screen; the session keeps that model for probing, planning, teaching, research and background work.
-
-Any OpenAI-compatible Chat Completions server works (`/v1/chat/completions`). Tested so far:
-
-| Model | Server | Notes |
-|---|---|---|
-| Gemma 4 (E4B, 12B, 26B-A4B) | Ollama; LM Studio behind `deploy/gemma4-proxy` | The proxy fixes Gemma's thinking and tool-call quirks. |
-| gpt-oss (20B tested) | LM Studio | The app applies LM Studio's gpt-oss tool-call fix automatically (by model name). |
-| Qwen 3.5 (9B tested) | LM Studio | Works as is. Often asks in plain text, so the app adds one reminder call to get an answer box. |
-
-**Not supported:** GLM-4.6V-Flash on LM Studio. LM Studio lets it repeat a tool call, or a field inside one, until the output limit (minutes per turn). The app stops a reply at the first identical repeated tool call for every model, but cannot repair the repeated fields. Larger GLM models have not been tested.
+Models exercised during development include Gemma, gpt-oss, and Qwen families through tools such as Ollama and LM Studio. Compatibility depends on the selected model server and its tool-calling implementation.
 
 ## Setup
 
-Requirements: Node.js 20+ and npm, an OpenAI-compatible model server, and optionally Docker for SearXNG.
+Requirements:
+
+- Node.js 20 or newer
+- npm
+- An OpenAI-compatible model server
+- Docker if using the optional SearXNG configuration
 
 ```bash
 npm install
-cp .env.example .env     # then fill it in (see below)
+cp .env.example .env
 npm run build
-npm run start            # serves on PORT (default 3000)
+npm run start
 ```
 
-The main settings in `.env`:
+Example environment configuration using reserved placeholder domains:
 
 ```env
-# Model 1 (the default)
-LLM_BASE_URL=http://172.20.1.126:8088/v1     # must end in /v1
-LLM_MODEL=<model id, as the server lists it>
-LLM_CONTEXT_WINDOW=32768                     # the context the server actually loaded
+LLM_BASE_URL=https://model.example/v1
+LLM_CONTEXT_WINDOW=32768
 LLM_MAX_TOKENS=4096
 LLM_VISION=false
 LLM_REASONING=true
 
-# Model 2, 3, … (optional) — same six settings with a number
-LLM_2_BASE_URL=http://<mac-ip>:1234/v1
-LLM_2_MODEL=openai/gpt-oss-20b
+# Additional model servers use the same capability fields with a numeric prefix.
+LLM_2_BASE_URL=https://second-model.example/v1
 LLM_2_CONTEXT_WINDOW=32768
 LLM_2_MAX_TOKENS=4096
 LLM_2_VISION=false
 LLM_2_REASONING=true
 
-NO_PROXY=localhost,127.0.0.1,172.20.1.126,<mac-ip>   # every model host
-SESSION_SECRET=<at least 32 random characters>
-LH_ADMIN_USERNAME=<your admin username>
+NO_PROXY=model.example,second-model.example,search.example
+SESSION_SECRET=replace-with-at-least-32-random-characters
+LH_ADMIN_USERNAME=your-admin-username
 SEARCH_PROVIDER=searxng
-SEARXNG_URL=http://127.0.0.1:8080
+SEARXNG_URL=https://search.example
 ```
 
-`npm run smoke:llm` checks that model 1 answers and can call a tool. [DEPLOY.md](DEPLOY.md) covers the server install, SearXNG, the systemd service, picture reading and upgrades.
+Copy `.env.example` to `.env` and replace every placeholder with values for your own environment. Do not commit secrets.
+
+`LLM_MODEL` and `LLM_2_MODEL` are optional migration seeds. After signing in, use **Settings → Models → Reload models**, choose the account's default model, and set per-server Thinking, Temperature, Top-p, output-token, context-window, and vision defaults. Successful discoveries persist across restarts; if one server is offline, its last successful list is retained.
+
+`npm run smoke:llm` verifies that the primary model can answer and call a tool. See [DEPLOY.md](DEPLOY.md) for deployment details.
 
 ## Development
 
 ```bash
-npm run dev        # http://localhost:3000
-npm test           # deterministic: no model, no network
+npm run dev
+npm test
 npm run typecheck
 ```
 
-See [docs/development.md](docs/development.md) and [docs/architecture.md](docs/architecture.md).
+Additional technical details are available in [docs/development.md](docs/development.md) and [docs/architecture.md](docs/architecture.md).
 
 ## License
 
-[AGPL-3.0](LICENSE). Based on [LearnHarness](https://github.com/amosblomqvist/learnharness) by Amos Blomqvist.
+[AGPL-3.0](LICENSE). Based on the LearnHarness project by Amos Blomqvist.

@@ -17,7 +17,7 @@ ok "node $(node -v), npm at $(command -v npm)"
 [ -f "$ENV_FILE" ] || die ".env not found at $ENV_FILE (copy .env.example and fill it in, see DEPLOY.md)"
 ok ".env present"
 [ "$(stat -c %a "$ENV_FILE")" = "600" ] || warn ".env permissions are $(stat -c %a "$ENV_FILE"), expected 600"
-for k in SESSION_SECRET LLM_BASE_URL LLM_MODEL; do
+for k in SESSION_SECRET LLM_BASE_URL LLM_CONTEXT_WINDOW LLM_MAX_TOKENS LLM_VISION LLM_REASONING; do
   [ -n "$(env_get "$k")" ] || die "$k is empty in .env"
 done
 ok "required .env values set"
