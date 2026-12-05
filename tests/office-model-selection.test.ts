@@ -1,30 +1,31 @@
 /**
- * Model selection (owner, 2026-11-27): model 1 is LLM_*, then LLM_2_*,
- * LLM_3_*… each with its own server URL. A session is created with a picked
- * model (by name) and keeps it for everything it runs; a model that is no
- * longer configured moves the session to model 1 with one UI-only line.
+ * Model selection (owner, 2026-11-27; no fallback, 2026-12-04): model 1 is
+ * LLM_*, then LLM_2_*, LLM_3_*… each with its own server URL. A server's
+ * models are what its last Settings → Reload found. A session keeps its
+ * picked model; when that model is no longer available the session is
+ * refused, never moved to another model.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { after, describe, it } from "node:test";
+import { after, beforeEach, describe, it } from "node:test";
 
 const tmpData = fs.mkdtempSync(path.join(os.tmpdir(), "lh-office-model-selection-"));
 process.env.LH_DATA_DIR = tmpData;
 // Model 2 on another host (the Mac at .187 in production).
 process.env.LLM_2_BASE_URL = "http://10.0.0.187:1234/v1";
-process.env.LLM_2_MODEL = "openai/gpt-oss-20b";
 process.env.LLM_2_CONTEXT_WINDOW = "32768";
 process.env.LLM_2_MAX_TOKENS = "4096";
 process.env.LLM_2_VISION = "false";
 process.env.LLM_2_REASONING = "true";
 process.env.NO_PROXY = `${process.env.NO_PROXY},10.0.0.187`;
 
-const { officeModels, officeModel, officeModelSpecFor, fixedOfficeModelSpec } = await import("../src/server/office-config.ts");
+const { officeModels, officeModel, OfficeModelUnavailableError } = await import("../src/server/office-config.ts");
 const { POST } = await import("../app/api/chats/route.ts");
 const { PUT: PUT_SETTINGS } = await import("../app/api/chats/[id]/settings/route.ts");
-const { chatStore } = await import("./support/test-stores.ts");
+const { chatStore, settingsStore } = await import("./support/test-stores.ts");
+const { seedOfficeModels } = await import("./support/office-models.ts");
 const { piEngineForSpec } = await import("../src/agent/models.ts");
 const { sessionModelSpec } = await import("../src/server/chat-handler.ts");
 const { beginTurn, endTurn } = await import("../src/server/turn-liveness.ts");
@@ -34,9 +35,15 @@ const { projectView } = await import("../src/core/view.ts");
 
 after(() => fs.rmSync(tmpData, { recursive: true, force: true }));
 
-const MODEL_1 = process.env.LLM_MODEL!;
+const MODEL_1 = "test-model";
 const MODEL_1_ID = `server-1::${MODEL_1}`;
 const MODEL_2_ID = "server-2::openai/gpt-oss-20b";
+const UNAVAILABLE = /is not available\. Pick another model\./;
+
+beforeEach(() => {
+	seedOfficeModels({ "server-1": [MODEL_1], "server-2": ["openai/gpt-oss-20b"] });
+	settingsStore.writeSettings({ version: 1, models: { defaultModel: MODEL_1_ID } });
+});
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void): void {
 	const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -63,7 +70,7 @@ function putModel(id: string, model: string): Promise<Response> {
 }
 
 describe("officeModels", () => {
-	it("reads model 1 from LLM_* and model 2 from LLM_2_*, each with its own URL", () => {
+	it("lists each server's reloaded models, each with its own URL", () => {
 		const models = officeModels();
 		assert.deepEqual(models.map((m) => m.model), [MODEL_1_ID, MODEL_2_ID]);
 		assert.equal(officeModel("openai/gpt-oss-20b")?.model, MODEL_2_ID, "unique legacy ids migrate");
@@ -74,20 +81,21 @@ describe("officeModels", () => {
 	});
 
 	it("stops at the first missing number", () => {
-		withEnv({ LLM_4_BASE_URL: "http://10.0.0.187:1234/v1", LLM_4_MODEL: "skipped" }, () => {
+		withEnv({ LLM_4_BASE_URL: "http://10.0.0.187:1234/v1" }, () => {
 			assert.equal(officeModels().length, 2, "no LLM_3_* — LLM_4_* is not read");
 		});
 	});
 
 	it("names missing settings and unlisted hosts; duplicate upstream ids stay distinct", () => {
-		withEnv({ LLM_3_BASE_URL: "http://10.0.0.187:1234/v1", LLM_3_MODEL: "qwen/qwen3.5-9b" }, () => {
+		withEnv({ LLM_3_BASE_URL: "http://10.0.0.187:1234/v1" }, () => {
 			assert.throws(() => officeModels(), /LLM_3_CONTEXT_WINDOW is required/);
 		});
-		withEnv({ LLM_3_BASE_URL: "http://10.9.9.9:1234/v1", LLM_3_MODEL: "x" }, () => {
+		withEnv({ LLM_3_BASE_URL: "http://10.9.9.9:1234/v1" }, () => {
 			assert.throws(() => officeModels(), /NO_PROXY must include the internal LLM host 10\.9\.9\.9/);
 		});
+		seedOfficeModels({ "server-1": [MODEL_1], "server-2": ["openai/gpt-oss-20b"], "server-3": ["openai/gpt-oss-20b"] });
 		withEnv({
-			LLM_3_BASE_URL: "http://10.0.0.187:1234/v1", LLM_3_MODEL: "openai/gpt-oss-20b", LLM_3_CONTEXT_WINDOW: "1",
+			LLM_3_BASE_URL: "http://10.0.0.187:1234/v1", LLM_3_CONTEXT_WINDOW: "1",
 			LLM_3_MAX_TOKENS: "1", LLM_3_VISION: "false", LLM_3_REASONING: "false",
 		}, () => {
 			assert.deepEqual(officeModels().slice(-2).map((model) => model.model), [
@@ -97,25 +105,23 @@ describe("officeModels", () => {
 		});
 	});
 
-	it("keeps the old single-model .env working unchanged", () => {
-		withEnv({ LLM_2_BASE_URL: undefined, LLM_2_MODEL: undefined }, () => {
+	it("ignores reloaded models of a server no longer configured", () => {
+		withEnv({ LLM_2_BASE_URL: undefined }, () => {
 			assert.deepEqual(officeModels().map((m) => m.model), [MODEL_1_ID]);
 		});
 	});
 });
 
 describe("a session's model", () => {
-	it("is the stored model while configured, else model 1", () => {
-		assert.deepEqual(officeModelSpecFor("openai/gpt-oss-20b"), { provider: "office", id: MODEL_2_ID });
-		assert.deepEqual(officeModelSpecFor("removed-model"), fixedOfficeModelSpec());
-		assert.deepEqual(officeModelSpecFor(undefined), fixedOfficeModelSpec());
-	});
-
 	it("builds its engine against its own server and limits", () => {
 		const engine = piEngineForSpec({ provider: "office", id: "openai/gpt-oss-20b" });
 		assert.equal(engine.model.baseUrl, "http://10.0.0.187:1234/v1");
 		assert.equal(engine.model.contextWindow, 32768);
 		assert.equal(engine.model.maxTokens, 4096);
+	});
+
+	it("refuses an engine for a model that is not available", () => {
+		assert.throws(() => piEngineForSpec({ provider: "office", id: "server-1::removed-model" }));
 	});
 });
 
@@ -128,24 +134,55 @@ describe("POST /api/chats with a picked model", () => {
 		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: MODEL_2_ID });
 	});
 
-	it("uses model 1 when no model is sent, and refuses an unknown name", async () => {
+	it("uses the account default when no model is sent, and refuses an unknown name", async () => {
 		const { id } = await (await post({})).json() as { id: string };
-		assert.deepEqual(chatStore.getChat(id)?.settings, { model: fixedOfficeModelSpec() });
+		assert.deepEqual(chatStore.getChat(id)?.settings, { model: { provider: "office", id: MODEL_1_ID } });
 		assert.equal((await post({ model: "not-configured" })).status, 400);
 		assert.equal((await post({ model: 7 })).status, 400);
 	});
 
-	it("moves a session whose office model was removed — or with another provider's pin — to model 1", async () => {
-		const { id } = await (await post({ model: "openai/gpt-oss-20b" })).json() as { id: string };
-		chatStore.saveSettings(id, { model: { provider: "office", id: "removed-model" } });
-		assert.deepEqual(sessionModelSpec(id, chatStore), fixedOfficeModelSpec());
-		chatStore.saveSettings(id, { model: { provider: "openrouter", id: "openai/gpt-oss-20b" } });
-		assert.deepEqual(sessionModelSpec(id, chatStore), fixedOfficeModelSpec(), "only office pins select a model");
+	it("uses the first available model when no model is sent and no default was ever chosen", async () => {
+		settingsStore.writeSettings({ version: 1 });
+		const { id } = await (await post({})).json() as { id: string };
+		assert.deepEqual(chatStore.getChat(id)?.settings, { model: { provider: "office", id: MODEL_1_ID } });
 	});
 
-	it("gives notes extraction (no chat) model 1", () => {
-		assert.deepEqual(sessionModelSpec(undefined, chatStore), fixedOfficeModelSpec());
-		assert.deepEqual(sessionModelSpec("src_notes", chatStore), fixedOfficeModelSpec());
+	it("refuses a new session with no model sent when the chosen default is unavailable", async () => {
+		settingsStore.writeSettings({ version: 1, models: { defaultModel: MODEL_2_ID } });
+		seedOfficeModels({ "server-1": [MODEL_1] });
+		const response = await post({});
+		assert.equal(response.status, 400);
+		assert.match(((await response.json()) as { error: string }).error, /Settings → Models/);
+	});
+
+	it("refuses a session whose model is unavailable — or another provider's pin — never moving it", async () => {
+		const { id } = await (await post({ model: "openai/gpt-oss-20b" })).json() as { id: string };
+		chatStore.saveSettings(id, { model: { provider: "office", id: "server-1::removed-model" } });
+		assert.throws(() => sessionModelSpec(id, chatStore), (error: unknown) =>
+			error instanceof OfficeModelUnavailableError && error.message === "removed-model — .1 is not available. Pick another model.");
+		chatStore.saveSettings(id, { model: { provider: "openrouter", id: "openai/gpt-oss-20b" } });
+		assert.throws(() => sessionModelSpec(id, chatStore), UNAVAILABLE, "only office pins select a model");
+	});
+
+	it("refuses a session whose server failed its last reload", async () => {
+		const { id } = await (await post({ model: "openai/gpt-oss-20b" })).json() as { id: string };
+		seedOfficeModels({ "server-1": [MODEL_1] });
+		assert.throws(() => sessionModelSpec(id, chatStore), /openai\/gpt-oss-20b — \.187 is not available/);
+	});
+
+	it("gives notes extraction (no chat) the account default; an unavailable default is refused", () => {
+		settingsStore.writeSettings({ version: 1, models: { defaultModel: MODEL_2_ID } });
+		assert.deepEqual(sessionModelSpec(undefined, chatStore), { provider: "office", id: MODEL_2_ID });
+		seedOfficeModels({ "server-1": [MODEL_1] });
+		assert.throws(() => sessionModelSpec(undefined, chatStore), /Settings → Models/);
+		settingsStore.writeSettings({ version: 1 });
+		assert.deepEqual(sessionModelSpec(undefined, chatStore), { provider: "office", id: MODEL_1_ID }, "never chosen: first available");
+	});
+
+	it("refuses when no model is available at all", () => {
+		settingsStore.writeSettings({ version: 1 });
+		seedOfficeModels({});
+		assert.throws(() => sessionModelSpec(undefined, chatStore), /reload models in Settings/);
 	});
 });
 
@@ -158,7 +195,7 @@ describe("mid-session model selection", () => {
 		assert.deepEqual(sessionModelSpec(id, chatStore), { provider: "office", id: MODEL_2_ID });
 	});
 
-	it("rejects an unconfigured model without changing the session", async () => {
+	it("rejects an unavailable model without changing the session", async () => {
 		const { id } = await (await post({ model: MODEL_1 })).json() as { id: string };
 		const before = chatStore.getChat(id)?.settings;
 		assert.equal((await putModel(id, "not-configured")).status, 400);
@@ -177,7 +214,7 @@ describe("mid-session model selection", () => {
 	});
 });
 
-describe("the model-switched line", () => {
+describe("the model-switched line (records written before 2026-12-04)", () => {
 	it("is shown in the chat and never sent to the model", () => {
 		const line = newModelSwitchedMessage("chat_x", "openai/gpt-oss-20b", MODEL_1);
 		const record = [{ id: "u1", role: "user", content: "hi", timestamp: 1 }, line];

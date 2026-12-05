@@ -4,7 +4,7 @@ import { createAccountStore } from "@/src/server";
 import { PATHS } from "@/config";
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createChat, isTurnRunning, listChats, defaultOfficeModelSpec, officeModel, stores, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, createChat, isTurnRunning, listChats, defaultOfficeModelSpec, MODEL_UNAVAILABLE_CODE, OfficeModelUnavailableError, requireOfficeModel, stores, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 
 /** The session picker's list: record-derived summaries (phase, pending
@@ -33,13 +33,21 @@ async function POSTImpl(req: Request) {
 	if (!account) return Response.json({ error: "Account not found" }, { status: 401 });
 	const language = body.teachingLanguage === undefined ? account.teachingLanguage : body.teachingLanguage;
 	if (language !== "en" && language !== "ja") return Response.json({ error: "Invalid teaching language" }, { status: 400 });
-	// Model selection (owner, 2026-11-27): the model picked on the new-session
-	// screen, by name; absent means model 1. An unknown name is refused.
-	if (body.model !== undefined && (typeof body.model !== "string" || !officeModel(body.model))) {
+	// Model selection (owner, 2026-11-27; no fallback, 2026-12-04): the model
+	// picked on the new-session screen, by name; absent means the account
+	// default. A model that is not available is refused before any session
+	// exists — never replaced.
+	if (body.model !== undefined && typeof body.model !== "string") {
 		return Response.json({ error: "Unknown model" }, { status: 400 });
 	}
+	let model: { provider: "office"; id: string };
+	try {
+		model = typeof body.model === "string" ? { provider: "office", id: requireOfficeModel(body.model).model } : defaultOfficeModelSpec();
+	} catch (error) {
+		if (!(error instanceof OfficeModelUnavailableError)) throw error;
+		return Response.json({ error: error.message, code: MODEL_UNAVAILABLE_CODE }, { status: 400 });
+	}
 	const chat = createChat(titleFromPrompt(title || "Untitled session"), kind, language);
-	const model = typeof body.model === "string" ? { provider: "office" as const, id: officeModel(body.model)!.model } : defaultOfficeModelSpec();
 	stores.chatStore.saveSettings(chat.id, { model });
 	// The session's map context (owner, 2026-10-04): the picked
 	// propositions ride the CREATION — message[0] is a graph-context

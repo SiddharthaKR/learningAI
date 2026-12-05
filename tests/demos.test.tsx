@@ -661,7 +661,7 @@ describe("visual job runners", () => {
 		createdChats.push(chat.id);
 		// BYOK turn gate (owner, 2026-09-22): the scripted chat needs a
 		// conversation model — the per-chat pin, exactly like the setup flow.
-		chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
+		chatStore.saveSettings(chat.id, { model: { provider: "office", id: "server-1::test-model" } });
 
 		// A teacher that calls visual on turn 1, then continues in the same turn.
 		const teacher = scriptedModel([

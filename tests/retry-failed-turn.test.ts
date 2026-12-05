@@ -100,7 +100,7 @@ async function turn(engine: PiEngine, chatId: string, input: unknown, buildAgent
 
 function createConfiguredChat(title: string, kind?: "practice") {
 	const chat = chatStore.createChat(title, kind);
-	chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
+	chatStore.saveSettings(chat.id, { model: { provider: "office", id: "server-1::test-model" } });
 	chatStore.saveTree(chat.id, { nodes: [{ id: "planet-order", title: "Planet order" }], edges: [], version: 1 });
 	return chat;
 }

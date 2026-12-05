@@ -37,9 +37,8 @@ import { requestWebApproval } from "./web-approvals.ts";
 import { validateRestrictedWebTarget } from "../agent/tools/restricted-web-fetch.ts";
 import { createAccountStore } from "./accounts.ts";
 import { PATHS } from "../../config.ts";
-import { officeConfig, officeModel } from "./office-config.ts";
+import { MODEL_UNAVAILABLE_CODE, officeConfig, officeModel, OfficeModelUnavailableError } from "./office-config.ts";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { newModelSwitchedMessage } from "../core/model-switch.ts";
 import { answerKeyCheck } from "./answer-key-check.ts";
 import { describeAttachedImages } from "./chat-image-vision.ts";
 import { providerKeyPresent } from "./keys.ts";
@@ -165,19 +164,30 @@ export function extractionEngine(role: ModelRole, chatId?: string, chatStore: Ch
  *  output cap made it slow and could use the whole cap before any
  *  summary was written. */
 export function compactionEngine(chatId?: string, chatStore: ChatModelLookup = stores.chatStore): PiEngine | undefined {
-	return piEngineForSpec({ ...sessionModelSpec(chatId, chatStore), thinkingLevel: "off" });
+	try {
+		return piEngineForSpec({ ...sessionModelSpec(chatId, chatStore), thinkingLevel: "off" });
+	} catch (error) {
+		// An unavailable model means no summary now (a lost engine is a
+		// no-op for the kick); the next turn is refused at the model gate.
+		if (error instanceof OfficeModelUnavailableError) return undefined;
+		throw error;
+	}
 }
 
 /** What the engine helpers read from a chat store: the session's stored model. */
 type ChatModelLookup = { getChat(id: string): { settings?: { model?: { provider?: string; id?: string }; thinkingLevel?: ThinkingLevel } } | null | undefined };
 
-/** A session's model (model selection, owner 2026-11-27): the model stored on
- *  the session when it is still configured, else model 1. No chat (notes
- *  extraction, picture reading) means model 1. */
+/** A session's model (model selection, owner 2026-11-27; no fallback,
+ *  2026-12-04): the model stored on the session, and only while it is
+ *  available — otherwise OfficeModelUnavailableError, never another model.
+ *  Another provider's pin (sessions from before the office edition) is
+ *  unavailable too. No chat (notes extraction, picture reading) or no
+ *  stored model means the account default. */
 export function sessionModelSpec(chatId: string | undefined, chatStore: ChatModelLookup = stores.chatStore) {
 	if (!chatId) return accountOfficeRuntimeSpec(undefined);
 	const settings = chatStore.getChat(chatId)?.settings;
-	return accountOfficeRuntimeSpec(settings?.model?.provider === "office" ? settings.model.id : undefined, settings?.thinkingLevel);
+	if (settings?.model?.id && settings.model.provider !== "office") throw new OfficeModelUnavailableError(settings.model.id);
+	return accountOfficeRuntimeSpec(settings?.model?.id, settings?.thinkingLevel);
 }
 
 /** A background job's engine: the researcher runs with thinking off (owner,
@@ -293,15 +303,18 @@ export async function handleChatInput(
 	// write-ahead persist (nothing durable changes), and every downstream
 	// resolution (jobs/extraction gate per-need on their own tiers).
 	const effective = effectiveSettings();
-	// MODEL SELECTION (owner, 2026-11-27): the session's own model; a model
-	// no longer configured moves the session to model 1 with one chat line.
-	// Only office models count: a stored pin from another provider (sessions
-	// from before the office edition) quietly runs on model 1, as before.
-	const storedModel = record.settings?.model?.provider === "office" ? record.settings.model.id : undefined;
-	const conversation = accountOfficeRuntimeSpec(storedModel, record.settings?.thinkingLevel);
-	const modelSwitch = storedModel !== undefined && storedModel !== conversation.id
-		? { from: storedModel, to: conversation.id }
-		: undefined;
+	// MODEL SELECTION (owner, 2026-11-27; no fallback, 2026-12-04): the
+	// session's own model, only while it is available. An unavailable one
+	// refuses the turn with its message — never another model — at the same
+	// placement as the gates around it (nothing durable changes).
+	let conversation: ReturnType<typeof sessionModelSpec>;
+	try {
+		conversation = sessionModelSpec(chatId, stores.chatStore);
+	} catch (error) {
+		if (!(error instanceof OfficeModelUnavailableError)) throw error;
+		console.info(`[chat ${chatId}] turn refused — ${error.message}`);
+		return Response.json({ error: error.message, code: MODEL_UNAVAILABLE_CODE }, { status: 409 });
+	}
 	if (!conversation) {
 		const envelope = modelsNotConfigured(["strong"]);
 		console.info(`[chat ${chatId}] turn refused — ${JSON.stringify(envelope)}`);
@@ -416,14 +429,6 @@ export async function handleChatInput(
 	// descriptions. Never throws (an unreadable picture is recorded as such).
 	if (input.type === "text" && input.images?.length) {
 		appends = await describeAttachedImages(appends as LhMessage[]);
-	}
-
-	// The session's model was gone (MODEL SELECTION above): it moves to
-	// model 1 for good, and the chat shows one line naming both.
-	if (modelSwitch) {
-		const current = stores.chatStore.getChat(chatId)?.settings ?? record.settings ?? {};
-		stores.chatStore.saveSettings(chatId, { ...current, model: conversation });
-		appends = [newModelSwitchedMessage(chatId, modelSwitch.from, modelSwitch.to), ...(appends as LhMessage[])];
 	}
 
 	// SHORT PROBING (owner, 2026-11-25): with the Probing preference Short

@@ -244,7 +244,7 @@ function dismissPost(chatId: string, toolCallId: string, kind: "quiz" | "ask" | 
  *  production (the injected faux engine still runs the loop). */
 function createConfiguredChat(title: string) {
 	const chat = chatStore.createChat(title);
-	chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
+	chatStore.saveSettings(chat.id, { model: { provider: "office", id: "server-1::test-model" } });
 	// nodeId is required on teach quizzes (owner ruling 2026-09-26) — the
 	// scripted lessons quiz against this seeded tree.
 	chatStore.saveTree(chat.id, {
@@ -977,24 +977,28 @@ describe("the key-presence turn gate (provider-key interlude, 2026-09-25)", () =
 	// The gate's truth is env-first (keyValue): in tests process.env is the
 	// WHOLE truth (the throwaway data dir has no auth.json), so each test
 	// pins its provider's env var explicitly and restores it after.
-	it("an obsolete per-chat provider pin cannot override the fixed office endpoint", async () => {
-		const chat = chatStore.createChat("Test: keyless provider");
+	it("an obsolete per-chat provider pin is refused, never run on another model (2026-12-04)", async () => {
+		const chat = chatStore.createChat("Test: obsolete provider pin");
 		createdChats.push(chat.id);
-		const saved = process.env.TOGETHER_API_KEY;
-		delete process.env.TOGETHER_API_KEY;
-		try {
-			// The chat's own model override pins the provider — the same
-			// chain the strong slot rides. The gate fires BEFORE the engine
-			// build, so the fake model id never hits the catalog.
-			chatStore.saveSettings(chat.id, { model: { provider: "together", id: "no-such-model" } });
-			const res = await handleChatRequest(post(chat.id, { type: "text", text: "teach me something" }), agentFactory(scriptedTeacher(defaultLesson).engine));
+		chatStore.saveSettings(chat.id, { model: { provider: "together", id: "no-such-model" } });
+		const res = await handleChatRequest(post(chat.id, { type: "text", text: "teach me something" }), agentFactory(scriptedTeacher(defaultLesson).engine));
 
-			assert.equal(res.status, 200, "the office model runs independently of an obsolete per-chat provider pin");
-			await drainRunning(chat.id);
-			assert.ok(chatStore.getChat(chat.id)!.messages.length > 0, "the office turn persists its messages");
-		} finally {
-			if (saved !== undefined) process.env.TOGETHER_API_KEY = saved;
-		}
+		assert.equal(res.status, 409);
+		assert.deepEqual(await res.json(), { error: "no-such-model is not available. Pick another model.", code: "model_unavailable" });
+		assert.equal(isTurnRunning(chat.id), false, "the refusal never registers a live turn");
+		assert.equal(chatStore.getChat(chat.id)!.messages.length, 0, "nothing durable from a refused turn");
+		assert.deepEqual(chatStore.getChat(chat.id)!.settings?.model, { provider: "together", id: "no-such-model" }, "the pin is never moved");
+	});
+
+	it("an office model that is no longer available is refused with its name", async () => {
+		const chat = chatStore.createChat("Test: removed office model");
+		createdChats.push(chat.id);
+		chatStore.saveSettings(chat.id, { model: { provider: "office", id: "server-1::removed-model" } });
+		const res = await handleChatRequest(post(chat.id, { type: "text", text: "teach me something" }), agentFactory(scriptedTeacher(defaultLesson).engine));
+
+		assert.equal(res.status, 409);
+		assert.equal(((await res.json()) as { error: string }).error, "removed-model — .1 is not available. Pick another model.");
+		assert.equal(chatStore.getChat(chat.id)!.messages.length, 0);
 	});
 
 	it("an env-present key passes the gate (gate by what would run)", async () => {
@@ -1005,7 +1009,7 @@ describe("the key-presence turn gate (provider-key interlude, 2026-09-25)", () =
 		try {
 			// A REAL catalog model: the engine build AFTER the gate must
 			// resolve — the injected agent replaces the loop, not the build.
-			chatStore.saveSettings(chat.id, { model: { provider: "openai", id: "gpt-4" } });
+			chatStore.saveSettings(chat.id, { model: { provider: "office", id: "server-1::test-model" } });
 			const res = await handleChatRequest(post(chat.id, { type: "text", text: "teach me something" }), agentFactory(scriptedTeacher(defaultLesson).engine));
 
 			assert.equal(res.status, 200, "the env-shadowed key counts as present — the turn runs");

@@ -506,7 +506,7 @@ describe("dispatch (async protocol §2)", () => {
 		trackChat(chat.id);
 		// BYOK turn gate (owner, 2026-09-22): the scripted chat needs a
 		// conversation model — the per-chat pin, exactly like the setup flow.
-		chatStore.saveSettings(chat.id, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
+		chatStore.saveSettings(chat.id, { model: { provider: "office", id: "server-1::test-model" } });
 
 		const delivery = fakeDeliver();
 		const search = stubSearch();
@@ -662,6 +662,28 @@ describe("research runner (async protocol §3)", () => {
 		assert.ok(steer, "failure still delivers a steer");
 		assert.ok(steer.content.includes("Research failed: model exploded"), "failure brief on the steer text");
 		assert.deepEqual(((steer.details as { result: ResearchResult }).result).sources, []);
+	});
+
+	it("runJob refuses a job whose model is unavailable with its message — never hangs, never runs another model", async () => {
+		const chat = chatStore.createChat("Test: unavailable model");
+		trackChat(chat.id);
+		chatStore.saveMessages(chat.id, nativeToolMessages("go", "research", "call-na1", RESEARCH_INPUT));
+		const job = jobStore.createJob({ kind: "research", chatId: chat.id, toolCallId: "call-na1" });
+		trackJob(job.id);
+
+		const delivery = fakeDeliver();
+		const runner = createJobRunner({
+			chatStore,
+			jobStore,
+			deliver: delivery.deliver,
+			engineFor: () => { throw new Error("gpt-oss-120b — .126 is not available. Pick another model."); },
+		});
+		await runner.runJob(job.id, RESEARCH_INPUT);
+
+		const refused = jobStore.getJob(job.id)!;
+		assert.equal(refused.status, "error");
+		assert.equal(refused.error, "gpt-oss-120b — .126 is not available. Pick another model.");
+		assert.ok(delivery.steers[0]?.content.includes("is not available"), "the lesson reads the refusal instead of waiting");
 	});
 
 	it("runJob resolves the input from the transcript when dispatch-time input is absent (crash recovery)", async () => {

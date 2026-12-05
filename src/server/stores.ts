@@ -21,7 +21,7 @@ import { setEventOwnerResolver } from "../core/events.ts";
 setEventOwnerResolver(() => { try { return currentUserId(); } catch { return null; } });
 import { resolveSettings, type EffectiveSettings } from "../core/settings-resolution.ts";
 import { fixedOfficeModelSpec } from "./office-config.ts";
-import { officeModel, officeModels, type OfficeModelConfig } from "./office-config.ts";
+import { officeModel, OfficeModelUnavailableError, requireOfficeModel, storedOfficeModelLabel, type OfficeModelConfig } from "./office-config.ts";
 import type { OfficeServerPreferences } from "../core/settings.ts";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 /** The only path constructor for personal stores. */
@@ -126,15 +126,17 @@ export function defaultOfficeModelSpec(): { provider: "office"; id: string } {
 	const selected = stores.settingsStore.readSettings()?.models?.defaultModel;
 	if (selected) {
 		const model = officeModel(selected);
-		if (!model) throw new Error(`Default model "${selected}" is unavailable — choose another in Settings → Models`);
+		if (!model) throw new OfficeModelUnavailableError(selected, `Default model ${storedOfficeModelLabel(selected)} is not available — choose another in Settings → Models`);
 		return { provider: "office", id: model.model };
 	}
 	return fixedOfficeModelSpec();
 }
 
+/** A picked model runs only while available — never replaced by the
+ *  default or another model (owner, 2026-12-04). No pick means the
+ *  account default. */
 export function accountOfficeModelSpecFor(name: string | undefined): { provider: "office"; id: string } {
-	const selected = name ? officeModel(name) : undefined;
-	return selected ? { provider: "office", id: selected.model } : defaultOfficeModelSpec();
+	return name ? { provider: "office", id: requireOfficeModel(name).model } : defaultOfficeModelSpec();
 }
 
 export function officePreferencesForModel(name: string): OfficeServerPreferences | undefined {
@@ -160,7 +162,7 @@ export interface AccountOfficeRuntimeSpec {
 
 export function accountOfficeRuntimeSpec(name: string | undefined, thinkingLevel?: ThinkingLevel): AccountOfficeRuntimeSpec {
 	const base = accountOfficeModelSpecFor(name);
-	const model: OfficeModelConfig = officeModel(base.id) ?? officeModels()[0]!;
+	const model: OfficeModelConfig = requireOfficeModel(base.id);
 	const preferences = officePreferencesForModel(model.model);
 	const thinking = thinkingLevel ?? (preferences?.thinking === undefined ? undefined : preferences.thinking ? "medium" : "off");
 	return {

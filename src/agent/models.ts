@@ -18,7 +18,7 @@ import { type ModelRole } from "../../config.ts";
 import { DEFAULT_THINKING_ORDER, type UserSettings } from "../core/settings.ts";
 import type { LocalProviderSnapshot } from "./local-providers.ts";
 import packageMetadata from "../../package.json" with { type: "json" };
-import { officeConfig, officeModel, officeModels, type OfficeModelConfig } from "../core/office-config.ts";
+import { officeConfig, officeModel, officeModels, requireOfficeModel, type OfficeModelConfig } from "../core/office-config.ts";
 import { createLlmLimiter } from "./llm-concurrency.ts";
 import { promptToolStream } from "./prompt-tool-stream.ts";
 import { toolSalvageStream } from "./tool-salvage-stream.ts";
@@ -116,9 +116,10 @@ function officeStreams(): ProviderStreams {
 	const upstream = openAICompletionsApi();
 	// Each request uses ITS model's settings (model selection, 2026-11-27):
 	// key, reasoning switch and gpt-oss handling come from that model's
-	// LLM_<n>_* block; an unknown id falls back to model 1's.
+	// LLM_<n>_* block; an unavailable id is refused, never sent to another
+	// model (2026-12-04).
 	const optionsFor = <T extends StreamOptions | SimpleStreamOptions>(modelId: string, options: T | undefined): T => {
-		const config = officeModel(modelId) ?? officeModels()[0]!;
+		const config = requireOfficeModel(modelId);
 		const upstreamFetch = options?.fetch ?? globalThis.fetch;
 		const upstreamPayload = options?.onPayload;
 		const gptOss = isGptOssModel(config.upstreamModel);

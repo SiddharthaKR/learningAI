@@ -187,17 +187,44 @@ export function officeConfig(): OfficeConfig {
   };
 }
 
-/** Legacy fallback used only outside an authenticated account scope. */
+/** The model an account runs when it never chose a default (owner,
+ *  2026-12-04): the first available model. Never used in place of a model
+ *  that was picked and is now unavailable. */
 export function fixedOfficeModelSpec(): { provider: "office"; id: string } {
   const first = officeModels()[0];
-  if (!first) throw new Error("No office models discovered — reload models in Settings");
+  if (!first) throw new OfficeModelUnavailableError("", "No office models discovered — reload models in Settings");
   return { provider: "office", id: first.model };
 }
 
-export function officeModelSpecFor(name: string | undefined, fallback?: string): { provider: "office"; id: string } {
-  const selected = name ? officeModel(name) : undefined;
-  const defaultModel = fallback ? officeModel(fallback) : undefined;
-  const model = selected ?? defaultModel ?? officeModels()[0];
-  if (!model) throw new Error("No office models discovered — reload models in Settings");
-  return { provider: "office", id: model.model };
+/** How a model reads in the picker and in errors: "gpt-oss-120b — .126". */
+export function officeModelLabel(model: Pick<OfficeModelConfig, "upstreamModel" | "label">): string {
+  return `${model.upstreamModel} — ${model.label}`;
+}
+
+/** The label for a stored id that may no longer be available: the server's
+ *  host when that server is still configured, else the bare model name. */
+export function storedOfficeModelLabel(id: string): string {
+  const parsed = parseOfficeModelId(id);
+  if (!parsed) return id;
+  const server = officeServers().find((candidate) => candidate.id === parsed.serverId);
+  return server ? officeModelLabel({ upstreamModel: parsed.upstreamId, label: server.label }) : parsed.upstreamId;
+}
+
+/** A picked model that is not available now. Never answered by running
+ *  another model (owner, 2026-12-04). */
+export class OfficeModelUnavailableError extends Error {
+  constructor(readonly modelId: string, message = `${storedOfficeModelLabel(modelId)} is not available. Pick another model.`) {
+    super(message);
+    this.name = "OfficeModelUnavailableError";
+  }
+}
+
+/** The machine discriminator of a turn refused for its model. */
+export const MODEL_UNAVAILABLE_CODE = "model_unavailable" as const;
+
+/** The available model with this id, or OfficeModelUnavailableError. */
+export function requireOfficeModel(id: string): OfficeModelConfig {
+  const model = officeModel(id);
+  if (!model) throw new OfficeModelUnavailableError(id);
+  return model;
 }
