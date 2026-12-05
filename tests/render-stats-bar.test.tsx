@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { contextForSelectedModel, StatsBar } from "../components/stats-bar.tsx";
-import { catalogLimits } from "../components/model-picker.tsx";
+import { catalogLimits, sessionModelDisplay } from "../components/model-picker.tsx";
 import type { ModelCatalogEntry, ModelCatalogResponse } from "../src/core/contracts.ts";
 import { prettyModel } from "../components/usage-format.ts";
 import type { ChatSettings, TurnUsage } from "../src/core/contracts.ts";
@@ -175,5 +175,28 @@ describe("contextForSelectedModel", () => {
 	it("retains the last call's limit until the session selection resolves", () => {
 		assert.equal(contextForSelectedModel(lastCall, undefined, limits), lastCall);
 		assert.equal(contextForSelectedModel(null, "office:new", limits), null);
+	});
+});
+
+describe("the session model's label and availability (2026-12-04)", () => {
+	const server = (id: string, label: string) => ({ id, label, baseUrl: "", models: [], contextWindow: 1, maxTokens: 1, vision: false, reasoning: false });
+	const catalog = {
+		models: [{ id: "server-1::gpt-oss-120b", name: "gpt-oss-120b — .126", provider: "office" }],
+		servers: [server("server-1", ".126"), server("server-2", ".187")],
+	} as unknown as ModelCatalogResponse;
+
+	it("an available model reads as model — host", () => {
+		assert.deepEqual(sessionModelDisplay("office", "server-1::gpt-oss-120b", catalog), { label: "gpt-oss-120b — .126", unavailable: false });
+	});
+
+	it("a model missing from the list is unavailable, named with its server's host", () => {
+		assert.deepEqual(sessionModelDisplay("office", "server-2::gemma-4-26b", catalog), { label: "gemma-4-26b — .187", unavailable: true });
+		assert.deepEqual(sessionModelDisplay("office", "server-9::gone", catalog), { label: "gone", unavailable: true });
+		assert.deepEqual(sessionModelDisplay("openrouter", "z-ai/glm-5.3-flash", catalog), { label: "z-ai/glm-5.3-flash", unavailable: true });
+	});
+
+	it("decides nothing before the catalog loads or with no model", () => {
+		assert.deepEqual(sessionModelDisplay("office", "server-2::gemma-4-26b", undefined), { label: "gemma-4-26b", unavailable: false }, "never the internal id");
+		assert.deepEqual(sessionModelDisplay(undefined, undefined, catalog), { label: "—", unavailable: false });
 	});
 });

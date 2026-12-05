@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseModelsRefusal, parseProviderKeyRefusal } from "../components/chat.tsx";
+import { parseModelsRefusal, parseModelUnavailable, parseProviderKeyRefusal } from "../components/chat.tsx";
 import { prefillFromSlots, prefillLevelFromPin, setupStage } from "../components/setup-dialog.tsx";
 import {
 	isModelsRefusal,
@@ -163,5 +163,17 @@ describe("setupStage — unchanged by the BYOK wave", () => {
 		assert.equal(setupStage(null), "keys");
 		assert.equal(setupStage([{ id: "x", keyPresent: false }]), "keys");
 		assert.equal(setupStage([{ id: "x", keyPresent: true }]), "pickers");
+	});
+});
+describe("parseModelUnavailable — the unavailable-model refusal (2026-12-04)", () => {
+	it("reads the readable message out of the 409 body", () => {
+		const body = JSON.stringify({ error: "gpt-oss-120b — .126 is not available. Pick another model.", code: "model_unavailable" });
+		assert.equal(parseModelUnavailable(body), "gpt-oss-120b — .126 is not available. Pick another model.");
+	});
+
+	it("leaves every other error alone", () => {
+		assert.equal(parseModelUnavailable(undefined), null);
+		assert.equal(parseModelUnavailable("Something went wrong"), null);
+		assert.equal(parseModelUnavailable('{"error":"A turn is already running"}'), null);
 	});
 });

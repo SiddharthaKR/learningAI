@@ -15,6 +15,10 @@ import { catalogFor } from "../src/i18n/catalog.ts";
 
 const copy = catalogFor("en").activityUi;
 const checked = (html: string) => (html.match(/<input[^>]*type="checkbox"[^>]*checked=""/gu) ?? []).length;
+const MODELS = [
+	{ id: "server-1::gemma4-12b-ctx32768", label: "gemma4-12b-ctx32768 — .126" },
+	{ id: "server-2::gpt-oss-20b", label: "gpt-oss-20b — .187" },
+];
 
 describe("new-session switches", () => {
 	it("start off: both boxes shown, neither ticked", () => {
@@ -39,10 +43,10 @@ describe("new-session switches", () => {
 	it("groups a readable model pill and source switches in one responsive draft row", () => {
 		const html = renderToStaticMarkup(
 			<I18nProvider language="en">
-				<ServerCapabilitiesProvider models={["gemma4-12b-ctx32768", "gpt-oss-20b"]}>
+				<ServerCapabilitiesProvider models={MODELS}>
 					<StatsBar
 						turns={[]}
-						draftModel={{ value: "gemma4-12b-ctx32768", onChange: () => {} }}
+						draftModel={{ value: "server-1::gemma4-12b-ctx32768", onChange: () => {} }}
 						draftSources={{ settings: DRAFT_SOURCES_OFF, onChange: () => {} }}
 					/>
 				</ServerCapabilitiesProvider>
@@ -60,14 +64,29 @@ describe("new-session switches", () => {
 		const model = html.indexOf('data-testid="model-select-control"');
 		const sources = html.indexOf('data-testid="session-source-controls"');
 		assert.ok(rowStart < model && model < sources, "model and sources share the draft row in reading order");
-		assert.match(html, /title="gemma4-12b-ctx32768"/);
+		assert.match(html, /title="gemma4-12b-ctx32768 — \.126"/);
+		assert.match(html, />gemma4-12b-ctx32768 — \.126</, "the pill shows model — host");
+		assert.doesNotMatch(html, /server-1::/, "the internal id is never shown");
+	});
+
+	it("says no model is available instead of showing an empty pill", () => {
+		const html = renderToStaticMarkup(
+			<I18nProvider language="en">
+				<ServerCapabilitiesProvider models={[]}>
+					<StatsBar turns={[]} draftModel={{ value: "", onChange: () => {} }} />
+				</ServerCapabilitiesProvider>
+			</I18nProvider>,
+		);
+		assert.match(html, /data-testid="no-models"/);
+		assert.match(html, /No models available — reload models in Settings → Models\./);
+		assert.doesNotMatch(html, /data-testid="model-select"/);
 	});
 
 	it("renders the opened model list as styled app rows with an active check", () => {
 		const html = renderToStaticMarkup(
 			<OfficeModelMenuList
-				models={["gemma4-12b-ctx32768", "gpt-oss-20b"]}
-				selected="gpt-oss-20b"
+				models={MODELS}
+				selected="server-2::gpt-oss-20b"
 				label="Model"
 				onPick={() => {}}
 			/>,
@@ -77,7 +96,8 @@ describe("new-session switches", () => {
 		assert.equal((html.match(/aria-selected="true"/gu) ?? []).length, 1);
 		assert.match(html, /px-3 py-2/);
 		assert.match(html, /hover:bg-accent/);
-		assert.match(html, /gpt-oss-20b/);
+		assert.match(html, />gpt-oss-20b — \.187</);
+		assert.doesNotMatch(html, /server-2::/);
 		assert.doesNotMatch(html, /<select/);
 	});
 });

@@ -132,7 +132,8 @@ export function ModelMenuList({
 								</span>
 							</span>
 							<span className="flex items-center justify-between gap-2 text-muted-foreground">
-								<span className="truncate">{m.provider} · {m.id}</span>
+								{/* Office rows: the name already says model — host; the internal id is never shown (2026-12-04). */}
+								<span className="truncate">{m.serverId ? "" : `${m.provider} · ${m.id}`}</span>
 								<span className="shrink-0 tabular-nums">{formatTokens(m.contextWindow)}</span>
 							</span>
 						</button>

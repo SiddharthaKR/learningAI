@@ -18,7 +18,7 @@ import { type ModelRole } from "../../config.ts";
 import { DEFAULT_THINKING_ORDER, type UserSettings } from "../core/settings.ts";
 import type { LocalProviderSnapshot } from "./local-providers.ts";
 import packageMetadata from "../../package.json" with { type: "json" };
-import { officeConfig, officeModel, officeModels, requireOfficeModel, type OfficeModelConfig } from "../core/office-config.ts";
+import { officeConfig, officeModel, officeModelLabel, officeModels, requireOfficeModel, type OfficeModelConfig } from "../core/office-config.ts";
 import { createLlmLimiter } from "./llm-concurrency.ts";
 import { promptToolStream } from "./prompt-tool-stream.ts";
 import { toolSalvageStream } from "./tool-salvage-stream.ts";
@@ -192,7 +192,7 @@ export function piModels() {
 function officePiModel(config: OfficeModelConfig): Model<"openai-completions"> {
 	return {
 		id: config.model,
-		name: `${config.upstreamModel} — ${config.label}`,
+		name: officeModelLabel(config),
 		provider: "office",
 		api: "openai-completions",
 		baseUrl: config.baseUrl,

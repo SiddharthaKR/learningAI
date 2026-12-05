@@ -6,7 +6,7 @@ import { contextWindow, sessionCost, turnCost, type ChatSettings, type Knowledge
 import { formatTokens, formatUsd, prettyModel } from "@/components/usage-format";
 import { catalogLimits, ModelControl, useModelCatalog } from "@/components/model-picker";
 import { useI18n } from "@/components/i18n-provider";
-import { useServerCapabilities } from "@/components/server-capabilities";
+import { useServerCapabilities, type OfficeModelOption } from "@/components/server-capabilities";
 import { formatMessage } from "@/src/core";
 import { MenuShell } from "@/components/menu-shell";
 
@@ -59,7 +59,7 @@ export function KnowledgeScopeSelect({ settings, disabled, onChange }: {
  *  hierarchy and selected-state semantics can be rendered in tests without
  *  opening the portaled shell. */
 export function OfficeModelMenuList({ models, selected, label, onPick }: {
- models: string[];
+ models: OfficeModelOption[];
  selected: string;
  label: string;
  onPick: (model: string) => void;
@@ -67,18 +67,18 @@ export function OfficeModelMenuList({ models, selected, label, onPick }: {
  return (
   <div role="listbox" aria-label={label} className="flex flex-col gap-1">
    {models.map((model) => {
-    const active = model === selected;
+    const active = model.id === selected;
     return (
      <button
-      key={model}
+      key={model.id}
       type="button"
       role="option"
       aria-selected={active}
-      title={model}
-      onClick={() => onPick(model)}
+      title={model.label}
+      onClick={() => onPick(model.id)}
       className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 ${active ? "bg-accent/70 text-accent-foreground" : "text-card-foreground"}`}
      >
-      <span className="min-w-0 truncate font-medium">{model}</span>
+      <span className="min-w-0 truncate font-medium">{model.label}</span>
       {active && <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" />}
      </button>
     );
@@ -88,13 +88,14 @@ export function OfficeModelMenuList({ models, selected, label, onPick }: {
 }
 
 /** The new-session screen's model dropdown (model selection, owner 2026-11-27):
- *  the configured models by name, always shown — even with only one. */
+ *  the available models as "model — host", always shown — even with only
+ *  one. With none available it says so; the screen blocks send (2026-12-04). */
 export function ModelSelect({ value, onChange }: { value: string; onChange: (model: string) => void }) {
  const copy = useI18n().activityUi;
  const { models } = useServerCapabilities();
  const containerRef = useRef<HTMLDivElement>(null);
  const [open, setOpen] = useState(false);
- const selected = models.includes(value) ? value : (models[0] ?? "");
+ const selected = models.find((model) => model.id === value);
 
  useEffect(() => {
   if (!open) return;
@@ -117,7 +118,11 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
   };
  }, [open]);
 
- if (models.length === 0) return null;
+ if (models.length === 0) {
+  return (
+   <span role="alert" className="text-xs text-destructive" data-testid="no-models">{copy.noModelsAvailable}</span>
+  );
+ }
 
  const pick = (model: string) => {
   onChange(model);
@@ -130,13 +135,13 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
     aria-label={copy.model}
     aria-haspopup="listbox"
     aria-expanded={open}
-    title={selected}
+    title={selected?.label}
     onClick={() => setOpen((current) => !current)}
     className="pointer-events-auto flex h-8 min-w-0 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-card/90 px-2.5 text-sm font-medium text-foreground shadow-sm transition-[background-color,border-color,box-shadow] hover:bg-accent focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
     data-testid="model-select"
    >
     <CpuIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-    <span className="min-w-0 truncate">{selected}</span>
+    <span className="min-w-0 truncate">{selected?.label ?? "—"}</span>
     <ChevronDownIcon aria-hidden className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
    </button>
    {open && (
@@ -148,7 +153,7 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
      matchAnchorWidth
      menuClass="flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
     >
-     <OfficeModelMenuList models={models} selected={selected} label={copy.model} onPick={pick} />
+     <OfficeModelMenuList models={models} selected={value} label={copy.model} onPick={pick} />
     </MenuShell>
    )}
   </div>
@@ -179,6 +184,7 @@ export function StatsBar({
 	draftSources,
 	draftModel,
 	modelSwitchDisabled = false,
+	onModelUnavailableChange,
 }: {
 	turns: TurnUsage[];
 	/** The bound session (per-session models, owner 2026-09-28): present
@@ -204,6 +210,8 @@ export function StatsBar({
 	draftModel?: { value: string; onChange: (model: string) => void };
 	/** A live response owns its engine; switching is allowed only between turns. */
 	modelSwitchDisabled?: boolean;
+	/** The session's model is unavailable (message) or fine (null) — the chat blocks send. */
+	onModelUnavailableChange?: (message: string | null) => void;
 }) {
 	const copy = useI18n().activityUi;
 	// The web switch says "Enable web search" when the server has a search provider,
@@ -431,6 +439,7 @@ export function StatsBar({
 		disabled={modelSwitchDisabled}
 		usedTokens={ctx?.usedTokens}
 		onEffectiveModelChange={setSelectedModelKey}
+		onUnavailableChange={onModelUnavailableChange}
 	 />
      {sourceControls}
     </div>

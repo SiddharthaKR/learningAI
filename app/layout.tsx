@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
-import { authenticatedAccount, knowledgeVision, officeModels, searchStatus } from "@/src/server";
-import { ServerCapabilitiesProvider } from "@/components/server-capabilities";
+import { authenticatedAccount, knowledgeVision, officeModelLabel, officeModels, searchStatus } from "@/src/server";
+import { ServerCapabilitiesProvider, type OfficeModelOption } from "@/components/server-capabilities";
 import { PictureReadingProvider } from "@/components/picture-reading";
 import "katex/dist/katex.min.css";
 import "./globals.css";
@@ -24,10 +24,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 	const account = await authenticatedAccount(new Request("http://office.local/", { headers: incoming }));
 	const accepted = incoming.get("accept-language")?.split(",")[0]?.trim().toLowerCase() ?? "";
 	const language = account?.uiLanguage ?? (accepted.startsWith("ja") ? "ja" : "en");
-	// The new-session model dropdown's names (model selection, 2026-11-27); signed-in only.
-	let models: string[] = [];
+	// The new-session model dropdown (model selection, 2026-11-27): only the
+	// available models, labelled "model — host" (2026-12-04); signed-in only.
+	let models: OfficeModelOption[] = [];
 	try {
-		if (account) models = officeModels().map((m) => m.model);
+		if (account) models = officeModels().map((m) => ({ id: m.model, label: officeModelLabel(m) }));
 	} catch {
 		// A broken .env surfaces on the first model call with its real error.
 	}

@@ -153,6 +153,19 @@ export function parseModelsRefusal(message: string | undefined): ModelSlotName[]
 	}
 }
 
+/** The unavailable-model refusal (409, owner 2026-12-04): the transport
+ *  throws the body verbatim, so the banner shows its readable message
+ *  instead of raw JSON. Anything else reads as null. Exported pure for tests. */
+export function parseModelUnavailable(message: string | undefined): string | null {
+	if (!message) return null;
+	try {
+		const body = JSON.parse(message) as { code?: unknown; error?: unknown };
+		return body.code === "model_unavailable" && typeof body.error === "string" ? body.error : null;
+	} catch {
+		return null;
+	}
+}
+
 /** The provider-key refusal's transport seam (zero-keys wave, Platform's
  *  66dbea9): same discipline as parseModelsRefusal — the 503 body rides
  *  the thrown error message verbatim, so the envelope's own matcher
@@ -705,8 +718,11 @@ export function Chat({
 	// Later compaction requires new input instead.
 	const retryable = (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef, { status, stop });
+	// The session's model is unavailable (owner, 2026-12-04): no send until
+	// another model is picked — the model control reports the message.
+	const [modelUnavailable, setModelUnavailable] = useState<string | null>(null);
 	const canSend =
-		(text.trim().length > 0 || dictation.active || composerImages.length > 0 || documents.length > 0) && !uploading && !pending && !activeProblem && !compacting;
+		(text.trim().length > 0 || dictation.active || composerImages.length > 0 || documents.length > 0) && !uploading && !pending && !activeProblem && !compacting && !modelUnavailable;
 
 	/* THE PRACTICE PAUSE (owner round 16): between problems — practice
 	 * kind, nothing active, nothing in flight, and at least one problem
@@ -1151,7 +1167,7 @@ export function Chat({
 	});
 
 	const onSend = () => {
-		if (pending || compacting) return;
+		if (pending || compacting || modelUnavailable) return;
 		/* FINISH DICTATION FIRST (owner, 2026-10-01): a learner who keeps
 		 * talking right through Enter must not lose the tail — stop the run,
 		 * let the last finals land in the composer, then send the REF value
@@ -1724,7 +1740,7 @@ export function Chat({
 							)}
 							{error && messages.at(-1)?.parts.at(-1)?.type !== "data-turn-error" && (
 								<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-									<span className="whitespace-pre-wrap">{copy.chat.errorPrefix} {error.message}</span>
+									<span className="whitespace-pre-wrap">{copy.chat.errorPrefix} {parseModelUnavailable(error.message) ?? error.message}</span>
 									{retryable && (
 										<Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>
 											{copy.chat.retry}
@@ -1752,6 +1768,8 @@ export function Chat({
 					practice={activeProblem}
 					compactionRunning={compacting}
 					modelSwitchDisabled={busy || compacting}
+					modelUnavailable={modelUnavailable}
+					onModelUnavailableChange={setModelUnavailable}
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
 					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
@@ -1955,6 +1973,8 @@ function DockOverlay({
 	practice,
 	compactionRunning,
 	modelSwitchDisabled,
+	modelUnavailable,
+	onModelUnavailableChange,
 	onSubmitThinking,
 	requiresReveal,
 	readingThinking,
@@ -1978,6 +1998,9 @@ function DockOverlay({
 	compactionRunning: boolean;
 	/** The conversation engine is owned by live work and cannot change yet. */
 	modelSwitchDisabled: boolean;
+	/** "<model> is not available. Pick another model." — send is blocked (2026-12-04). */
+	modelUnavailable: string | null;
+	onModelUnavailableChange: (message: string | null) => void;
 	/** The ACTIVE practice problem (practice sessions, 2026-10-04):
 	 *  {toolCallId, input} — dock ownership exactly like a pending
 	 *  question (the composer is replaced); null in teaching sessions. */
@@ -2465,11 +2488,17 @@ function DockOverlay({
 					{/* The stats row: beneath the composer/question shell, not
 					    flush to the screen bottom — static height, outside the
 					    morphing shell so it never joins a height animation. */}
+					{modelUnavailable && (
+						<div role="alert" data-testid="model-unavailable" className="px-1 pt-1.5 text-xs text-destructive">
+							{modelUnavailable}
+						</div>
+					)}
 					<StatsBar
 						turns={turns}
 						dictationSlot={dictationSlot}
 						chatId={chatId}
 						modelSwitchDisabled={modelSwitchDisabled}
+						onModelUnavailableChange={onModelUnavailableChange}
 					/>
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's

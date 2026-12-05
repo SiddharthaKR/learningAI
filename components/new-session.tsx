@@ -170,7 +170,10 @@ export function DraftShell({
 	// round, owner 2026-10-01): the spoken text is deferred in the run's
 	// buffer — Enter must reach the finish-first send, not be gated out by
 	// an empty textarea. Nothing said → the send no-ops.
-	const canSend = !busy && (text.trim().length > 0 || dictation.active || Boolean(attachments?.images?.length || attachments?.documents?.length));
+	// No available model, no send (2026-12-04): the model control says why.
+	const { models } = useServerCapabilities();
+	const modelReady = model === undefined || models.some((option) => option.id === model);
+	const canSend = !busy && modelReady && (text.trim().length > 0 || dictation.active || Boolean(attachments?.images?.length || attachments?.documents?.length));
 	/* FINISH DICTATION FIRST (owner, 2026-10-01): stop the run, let the
 	 * last finals land through onChange, THEN call the parent's send —
 	 * which reads its REF mirror, so the post-await timing of React's
@@ -281,9 +284,10 @@ export function DraftShell({
 export function NewSession({ initialConfigured, mode = "teach", initialLanguage = "en", uiLanguage = "en" }: { initialConfigured: boolean; mode?: "teach" | "practice" | "chat"; initialLanguage?: "en" | "ja"; uiLanguage?: UiLanguage }) {
 	const router = useRouter();
 	const [teachingLanguage, setTeachingLanguage] = useState<"en" | "ja">(initialLanguage);
-	// Model selection (owner, 2026-11-27): model 1 unless the learner picks another.
+	// Model selection (owner, 2026-11-27): the first available model unless
+	// the learner picks another; none available blocks send (2026-12-04).
 	const { models } = useServerCapabilities();
-	const [model, setModel] = useState(models[0] ?? "");
+	const [model, setModel] = useState(models[0]?.id ?? "");
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
 	 * finish-first send calls THIS send after the dictation flush — which
@@ -332,13 +336,13 @@ export function NewSession({ initialConfigured, mode = "teach", initialLanguage 
 	const send = useCallback(async () => {
 		const hasAttachments = images.length > 0 || documents.length > 0;
 		const draft = textRef.current.trim() || (hasAttachments ? documents[0]?.file.name ?? "Attached image" : "");
-		if (!draft || sendingRef.current) return;
+		if (!draft || sendingRef.current || !models.some((option) => option.id === model)) return;
 		sendingRef.current = true;
 		setBusy(true);
 		setUploadError(undefined);
 		try {
 			const { text: prompt, imageIssues } = await prepareAttachments(draft, documents);
-			const target = await startDraftSession(draft, fetch, mode === "practice" ? "practice" : mode === "chat" ? "chat" : undefined, mode === "practice" ? picksRef.current : undefined, teachingLanguage, models.includes(model) ? model : models[0]);
+			const target = await startDraftSession(draft, fetch, mode === "practice" ? "practice" : mode === "chat" ? "chat" : undefined, mode === "practice" ? picksRef.current : undefined, teachingLanguage, model);
 			if (!target) throw new Error("Unable to create the session.");
 			const pathname = target.split("?")[0]!;
 			const chatId = pathname.slice("/chat/".length);

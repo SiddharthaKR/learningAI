@@ -500,6 +500,8 @@
     "cost": "Cost",
     "context": "Context",
     "model": "Model",
+    "modelUnavailable": "{model} is not available. Pick another model.",
+    "noModelsAvailable": "No models available — reload models in Settings → Models.",
     "steps": "Steps",
     "openSession": "Open session →",
     "stopping": "Stopping…",

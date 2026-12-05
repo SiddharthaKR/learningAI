@@ -50,9 +50,11 @@ export function Home({
 		},
 	});
 	const [busy, setBusy] = useState(false);
-	// Model selection (owner, 2026-11-27): model 1 unless the learner picks another.
+	// Model selection (owner, 2026-11-27): the first available model unless
+	// the learner picks another; none available blocks the start (2026-12-04).
 	const { models } = useServerCapabilities();
-	const [model, setModel] = useState(models[0] ?? "");
+	const [model, setModel] = useState(models[0]?.id ?? "");
+	const modelAvailable = models.some((option) => option.id === model);
 	/* Run end focuses the topic input (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop. Falling edge only; this surface's only
 	 * dictation target IS this textarea, so no case-split is needed. */
@@ -101,7 +103,7 @@ export function Home({
 	};
 	const begin = async () => {
 		const t = topicRef.current.trim();
-		if (!t || busy) return;
+		if (!t || busy || !modelAvailable) return;
 		setBusy(true);
 		try {
 			// The map context (owner, 2026-10-04): picks in EITHER mode ride
@@ -115,7 +117,7 @@ export function Home({
 				body: JSON.stringify({
 					title: t,
 					...(practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
-					...(models.length > 0 ? { model: models.includes(model) ? model : models[0] } : {}),
+					model,
 				}),
 			});
 			const { id } = (await res.json()) as { id: string };
@@ -238,7 +240,7 @@ export function Home({
 					<button
 						type="submit"
 						aria-label={copy.home.startSession}
-						disabled={(!topic.trim() && !dictation.active) || busy}
+						disabled={(!topic.trim() && !dictation.active) || busy || !modelAvailable}
 						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
 					>
 						<CornerDownLeftIcon className="size-5" />

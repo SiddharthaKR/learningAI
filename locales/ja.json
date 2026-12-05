@@ -500,6 +500,8 @@
     "cost": "コスト",
     "context": "コンテキスト",
     "model": "モデル",
+    "modelUnavailable": "{model} は利用できません。別のモデルを選んでください。",
+    "noModelsAvailable": "利用できるモデルがありません — 設定 → モデル で再読み込みしてください。",
     "steps": "ステップ",
     "openSession": "セッションを開く →",
     "stopping": "停止中…",

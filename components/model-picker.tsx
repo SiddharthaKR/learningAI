@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
-import { formatTokens, prettyModel } from "@/components/usage-format";
+import { formatTokens } from "@/components/usage-format";
 import { useI18n } from "@/components/i18n-provider";
 import { formatMessage } from "@/src/core";
 import { ModelMenuList, ThinkingMenuList } from "@/components/settings/model-menu";
@@ -94,11 +94,31 @@ export function catalogLimits(catalog: Pick<ModelCatalogResponse, "models">): Ma
  * changing the new-session default. Unpicked reads "—" (the
  * no-factory-fallback language: the UI never presents a default model).
  */
+/** How the session's model reads, and whether it is unavailable (owner,
+ *  2026-12-04): an office model reads "model — host"; one missing from the
+ *  loaded catalog is unavailable — the session refuses to send until
+ *  another is picked. Nothing is decided before the catalog loads. The
+ *  internal `server-n::` id is never shown. Exported pure for tests. */
+export function sessionModelDisplay(
+	provider: string | undefined,
+	id: string | undefined,
+	catalog: ModelCatalogResponse | undefined,
+): { label: string; unavailable: boolean } {
+	if (!id) return { label: "—", unavailable: false };
+	const entry = catalog?.models.find((m) => m.id === id && m.provider === provider);
+	if (entry) return { label: entry.name, unavailable: false };
+	const at = provider === "office" ? id.indexOf("::") : -1;
+	const upstream = at > 0 ? id.slice(at + 2) : id;
+	const server = at > 0 ? catalog?.servers?.find((s) => s.id === id.slice(0, at)) : undefined;
+	return { label: server ? `${upstream} — ${server.label}` : upstream, unavailable: catalog !== undefined };
+}
+
 export function ModelControl({
 	chatId,
 	disabled = false,
 	usedTokens,
 	onEffectiveModelChange,
+	onUnavailableChange,
 }: {
 	chatId?: string;
 	disabled?: boolean;
@@ -106,6 +126,9 @@ export function ModelControl({
 	/** Reports the server-resolved selection so the context meter can pair
 	 *  its last-call usage with the model that will run the next turn. */
 	onEffectiveModelChange?: (modelKey: string | undefined) => void;
+	/** Reports "<model> is not available. Pick another model." while the
+	 *  session's model is unavailable, else null — the chat blocks send. */
+	onUnavailableChange?: (message: string | null) => void;
 }) {
 	const copy = useI18n().activityUi;
 	const { catalog, refresh } = useModelCatalog();
@@ -173,6 +196,14 @@ export function ModelControl({
 	useEffect(() => {
 		onEffectiveModelChange?.(effectiveModelKey);
 	}, [effectiveModelKey, onEffectiveModelChange]);
+	// Only a session's own model blocks sending; the draft pill edits a default.
+	const display = sessionModelDisplay(effectiveProvider, effectiveId, catalog);
+	const unavailableMessage = chatId && display.unavailable
+		? formatMessage(copy.modelUnavailable, { model: display.label })
+		: null;
+	useEffect(() => {
+		onUnavailableChange?.(unavailableMessage);
+	}, [unavailableMessage, onUnavailableChange]);
 	const levels = entry?.supportedLevels ?? [];
 	// Legacy display (chunk 2 item 4, owner): a record with a model but no
 	// stored level shows the RESOLVED level — the ordering's first supported
@@ -327,7 +358,7 @@ export function ModelControl({
 			usedTokens !== undefined &&
 			usedTokens > m.contextWindow &&
 			!window.confirm(formatMessage(copy.modelContextWarning, {
-				model: prettyModel(m.id),
+				model: m.name,
 				used: formatTokens(usedTokens),
 				limit: formatTokens(m.contextWindow),
 			}))
@@ -376,7 +407,7 @@ export function ModelControl({
 				// graph no longer bleeds through these pills.
 				className="flex items-center gap-1.5 rounded-full border bg-card/85 px-2.5 py-1 shadow-lg backdrop-blur transition-colors hover:border-border hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
 			>
-				<span className="text-card-foreground">{effectiveId ? prettyModel(effectiveId) : "—"}</span>
+				<span className={unavailableMessage ? "text-destructive" : "text-card-foreground"} title={unavailableMessage ?? undefined}>{display.label}</span>
 				<span aria-hidden className="text-xs text-muted-foreground">▾</span>
 			</button>
 			</Hint>
@@ -452,7 +483,7 @@ export function ModelControl({
 						levels={catalog ? levels : []}
 						effectiveLevel={effectiveLevel}
 						onPick={(level) => apply(effectiveProvider ?? "", effectiveId ?? "", level as ThinkingLevel)}
-						empty={catalog ? (effectiveId ? `${prettyModel(effectiveId)} has no thinking levels.` : "Pick a model first.") : "Loading…"}
+						empty={catalog ? (effectiveId ? `${display.label} has no thinking levels.` : "Pick a model first.") : "Loading…"}
 						footer="Levels this model actually supports"
 					/>
 					{error && <div className="mt-1 text-destructive">{error}</div>}
