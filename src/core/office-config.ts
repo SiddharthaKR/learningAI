@@ -23,8 +23,12 @@ export interface OfficeConfig {
 
 export interface OfficeServerConfig {
   id: string;
+  /** LLM[_n]_NAME, else the address's last part (".187"). */
   label: string;
   baseUrl: string;
+  /** LLM[_n]_STATUS_URL: LM Studio's own address, asked which models are
+   *  loaded when baseUrl is a proxy. */
+  statusUrl?: string;
   contextWindow: number;
   maxTokens: number;
   vision: boolean;
@@ -70,6 +74,13 @@ function noProxyHosts(): string[] {
   return (process.env.NO_PROXY ?? process.env.no_proxy ?? "").split(",").map((part) => part.trim().toLowerCase());
 }
 
+function requireNoProxy(url: URL): void {
+  const hostname = url.hostname.toLowerCase();
+  if (!noProxyHosts().some((part) => part === hostname || part === `.${hostname}` || part === "*")) {
+    throw new Error(`NO_PROXY must include the internal LLM host ${hostname}`);
+  }
+}
+
 function serverLabel(url: URL): string {
   const final = url.hostname.split(".").at(-1);
   return final && /^\d+$/u.test(final) ? `.${final}` : url.hostname;
@@ -83,15 +94,27 @@ function officeServerFrom(prefix: string, index: number): OfficeServerConfig {
   if (!["http:", "https:"].includes(url.protocol) || !url.pathname.replace(/\/$/u, "").endsWith("/v1") || url.username || url.password || url.search || url.hash) {
     throw new Error(`${prefix}BASE_URL must be an HTTP(S) API base ending in /v1`);
   }
-  const hostname = url.hostname.toLowerCase();
-  if (!noProxyHosts().some((part) => part === hostname || part === `.${hostname}` || part === "*")) {
-    throw new Error(`NO_PROXY must include the internal LLM host ${hostname}`);
-  }
+  requireNoProxy(url);
   const apiKey = env("API_KEY")?.trim();
+  // Optional (owner, 2026-12-05): the server's display name — its menu
+  // heading — and LM Studio's own address when BASE_URL is a proxy that
+  // cannot say which models are loaded.
+  const name = env("NAME")?.trim();
+  const rawStatus = env("STATUS_URL")?.trim();
+  let statusUrl: string | undefined;
+  if (rawStatus) {
+    const status = new URL(rawStatus);
+    if (!["http:", "https:"].includes(status.protocol) || status.username || status.password || status.search || status.hash) {
+      throw new Error(`${prefix}STATUS_URL must be an HTTP(S) address`);
+    }
+    requireNoProxy(status);
+    statusUrl = status.toString().replace(/\/$/u, "").replace(/\/v1$/u, "");
+  }
   return {
     id: `server-${index}`,
-    label: serverLabel(url),
+    label: name || serverLabel(url),
     baseUrl: url.toString().replace(/\/$/u, ""),
+    ...(statusUrl ? { statusUrl } : {}),
     contextWindow: requiredPositiveInt(env("CONTEXT_WINDOW"), `${prefix}CONTEXT_WINDOW`),
     maxTokens: requiredPositiveInt(env("MAX_TOKENS"), `${prefix}MAX_TOKENS`),
     vision: requiredBoolean(env("VISION"), `${prefix}VISION`),
@@ -196,13 +219,14 @@ export function fixedOfficeModelSpec(): { provider: "office"; id: string } {
   return { provider: "office", id: first.model };
 }
 
-/** How a model reads in the picker and in errors: "gpt-oss-120b — .126". */
+/** How a model reads on the model button and in errors (owner, 2026-12-05):
+ *  "Server 187 · gpt-oss-120b" — the server's name, then the model. */
 export function officeModelLabel(model: Pick<OfficeModelConfig, "upstreamModel" | "label">): string {
-  return `${model.upstreamModel} — ${model.label}`;
+  return `${model.label} · ${model.upstreamModel}`;
 }
 
-/** The label for a stored id that may no longer be available: the server's
- *  host when that server is still configured, else the bare model name. */
+/** The label for a stored id that may no longer be available: with the
+ *  server's name when that server is still configured, else the bare model. */
 export function storedOfficeModelLabel(id: string): string {
   const parsed = parseOfficeModelId(id);
   if (!parsed) return id;

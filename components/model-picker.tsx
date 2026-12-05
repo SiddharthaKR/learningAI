@@ -110,7 +110,7 @@ export function sessionModelDisplay(
 	const at = provider === "office" ? id.indexOf("::") : -1;
 	const upstream = at > 0 ? id.slice(at + 2) : id;
 	const server = at > 0 ? catalog?.servers?.find((s) => s.id === id.slice(0, at)) : undefined;
-	return { label: server ? `${upstream} — ${server.label}` : upstream, unavailable: catalog !== undefined };
+	return { label: server ? `${server.label} · ${upstream}` : upstream, unavailable: catalog !== undefined };
 }
 
 export function ModelControl({

@@ -181,16 +181,16 @@ describe("contextForSelectedModel", () => {
 describe("the session model's label and availability (2026-12-04)", () => {
 	const server = (id: string, label: string) => ({ id, label, baseUrl: "", models: [], contextWindow: 1, maxTokens: 1, vision: false, reasoning: false });
 	const catalog = {
-		models: [{ id: "server-1::gpt-oss-120b", name: "gpt-oss-120b — .126", provider: "office" }],
-		servers: [server("server-1", ".126"), server("server-2", ".187")],
+		models: [{ id: "server-1::gpt-oss-120b", name: "Server 126 · gpt-oss-120b", provider: "office" }],
+		servers: [server("server-1", "Server 126"), server("server-2", "Server 187")],
 	} as unknown as ModelCatalogResponse;
 
-	it("an available model reads as model — host", () => {
-		assert.deepEqual(sessionModelDisplay("office", "server-1::gpt-oss-120b", catalog), { label: "gpt-oss-120b — .126", unavailable: false });
+	it("an available model reads as server · model", () => {
+		assert.deepEqual(sessionModelDisplay("office", "server-1::gpt-oss-120b", catalog), { label: "Server 126 · gpt-oss-120b", unavailable: false });
 	});
 
-	it("a model missing from the list is unavailable, named with its server's host", () => {
-		assert.deepEqual(sessionModelDisplay("office", "server-2::gemma-4-26b", catalog), { label: "gemma-4-26b — .187", unavailable: true });
+	it("a model missing from the list is unavailable, named with its server", () => {
+		assert.deepEqual(sessionModelDisplay("office", "server-2::gemma-4-26b", catalog), { label: "Server 187 · gemma-4-26b", unavailable: true });
 		assert.deepEqual(sessionModelDisplay("office", "server-9::gone", catalog), { label: "gone", unavailable: true });
 		assert.deepEqual(sessionModelDisplay("openrouter", "z-ai/glm-5.3-flash", catalog), { label: "z-ai/glm-5.3-flash", unavailable: true });
 	});

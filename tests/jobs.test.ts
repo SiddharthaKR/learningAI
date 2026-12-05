@@ -676,13 +676,13 @@ describe("research runner (async protocol §3)", () => {
 			chatStore,
 			jobStore,
 			deliver: delivery.deliver,
-			engineFor: () => { throw new Error("gpt-oss-120b — .126 is not available. Pick another model."); },
+			engineFor: () => { throw new Error("Server 126 · gpt-oss-120b is not available. Pick another model."); },
 		});
 		await runner.runJob(job.id, RESEARCH_INPUT);
 
 		const refused = jobStore.getJob(job.id)!;
 		assert.equal(refused.status, "error");
-		assert.equal(refused.error, "gpt-oss-120b — .126 is not available. Pick another model.");
+		assert.equal(refused.error, "Server 126 · gpt-oss-120b is not available. Pick another model.");
 		assert.ok(delivery.steers[0]?.content.includes("is not available"), "the lesson reads the refusal instead of waiting");
 	});
 

@@ -167,8 +167,8 @@ describe("setupStage — unchanged by the BYOK wave", () => {
 });
 describe("parseModelUnavailable — the unavailable-model refusal (2026-12-04)", () => {
 	it("reads the readable message out of the 409 body", () => {
-		const body = JSON.stringify({ error: "gpt-oss-120b — .126 is not available. Pick another model.", code: "model_unavailable" });
-		assert.equal(parseModelUnavailable(body), "gpt-oss-120b — .126 is not available. Pick another model.");
+		const body = JSON.stringify({ error: "Server 126 · gpt-oss-120b is not available. Pick another model.", code: "model_unavailable" });
+		assert.equal(parseModelUnavailable(body), "Server 126 · gpt-oss-120b is not available. Pick another model.");
 	});
 
 	it("leaves every other error alone", () => {

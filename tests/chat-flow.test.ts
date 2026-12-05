@@ -997,7 +997,7 @@ describe("the key-presence turn gate (provider-key interlude, 2026-09-25)", () =
 		const res = await handleChatRequest(post(chat.id, { type: "text", text: "teach me something" }), agentFactory(scriptedTeacher(defaultLesson).engine));
 
 		assert.equal(res.status, 409);
-		assert.equal(((await res.json()) as { error: string }).error, "removed-model — .1 is not available. Pick another model.");
+		assert.equal(((await res.json()) as { error: string }).error, ".1 · removed-model is not available. Pick another model.");
 		assert.equal(chatStore.getChat(chat.id)!.messages.length, 0);
 	});
 

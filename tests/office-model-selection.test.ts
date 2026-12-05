@@ -19,9 +19,11 @@ process.env.LLM_2_CONTEXT_WINDOW = "32768";
 process.env.LLM_2_MAX_TOKENS = "4096";
 process.env.LLM_2_VISION = "false";
 process.env.LLM_2_REASONING = "true";
+// The name its menu heading and labels show (owner, 2026-12-05).
+process.env.LLM_2_NAME = "Server 187";
 process.env.NO_PROXY = `${process.env.NO_PROXY},10.0.0.187`;
 
-const { officeModels, officeModel, OfficeModelUnavailableError } = await import("../src/server/office-config.ts");
+const { officeModels, officeModel, officeModelLabel, OfficeModelUnavailableError } = await import("../src/server/office-config.ts");
 const { POST } = await import("../app/api/chats/route.ts");
 const { PUT: PUT_SETTINGS } = await import("../app/api/chats/[id]/settings/route.ts");
 const { chatStore, settingsStore } = await import("./support/test-stores.ts");
@@ -105,6 +107,25 @@ describe("officeModels", () => {
 		});
 	});
 
+	it("names a server by LLM_n_NAME, else by its address", () => {
+		assert.equal(officeModel(MODEL_2_ID)?.label, "Server 187");
+		assert.equal(officeModel(MODEL_1_ID)?.label, ".1", "no name: the address's last part");
+		assert.equal(officeModelLabel(officeModel(MODEL_2_ID)!), "Server 187 · openai/gpt-oss-20b");
+	});
+
+	it("reads an optional LM Studio status address, checked like the base URL", () => {
+		withEnv({ LLM_2_STATUS_URL: "http://10.0.0.187:1234/" }, () => {
+			assert.equal(officeModel(MODEL_2_ID)?.statusUrl, "http://10.0.0.187:1234");
+		});
+		withEnv({ LLM_2_STATUS_URL: "http://10.9.9.9:1234" }, () => {
+			assert.throws(() => officeModels(), /NO_PROXY must include the internal LLM host 10\.9\.9\.9/);
+		});
+		withEnv({ LLM_2_STATUS_URL: "ftp://10.0.0.187" }, () => {
+			assert.throws(() => officeModels(), /LLM_2_STATUS_URL must be an HTTP\(S\) address/);
+		});
+		assert.equal(officeModel(MODEL_2_ID)?.statusUrl, undefined);
+	});
+
 	it("ignores reloaded models of a server no longer configured", () => {
 		withEnv({ LLM_2_BASE_URL: undefined }, () => {
 			assert.deepEqual(officeModels().map((m) => m.model), [MODEL_1_ID]);
@@ -159,7 +180,7 @@ describe("POST /api/chats with a picked model", () => {
 		const { id } = await (await post({ model: "openai/gpt-oss-20b" })).json() as { id: string };
 		chatStore.saveSettings(id, { model: { provider: "office", id: "server-1::removed-model" } });
 		assert.throws(() => sessionModelSpec(id, chatStore), (error: unknown) =>
-			error instanceof OfficeModelUnavailableError && error.message === "removed-model — .1 is not available. Pick another model.");
+			error instanceof OfficeModelUnavailableError && error.message === ".1 · removed-model is not available. Pick another model.");
 		chatStore.saveSettings(id, { model: { provider: "openrouter", id: "openai/gpt-oss-20b" } });
 		assert.throws(() => sessionModelSpec(id, chatStore), UNAVAILABLE, "only office pins select a model");
 	});
@@ -167,7 +188,7 @@ describe("POST /api/chats with a picked model", () => {
 	it("refuses a session whose server failed its last reload", async () => {
 		const { id } = await (await post({ model: "openai/gpt-oss-20b" })).json() as { id: string };
 		seedOfficeModels({ "server-1": [MODEL_1] });
-		assert.throws(() => sessionModelSpec(id, chatStore), /openai\/gpt-oss-20b — \.187 is not available/);
+		assert.throws(() => sessionModelSpec(id, chatStore), /Server 187 · openai\/gpt-oss-20b is not available/);
 	});
 
 	it("gives notes extraction (no chat) the account default; an unavailable default is refused", () => {

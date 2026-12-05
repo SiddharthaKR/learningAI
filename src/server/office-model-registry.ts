@@ -32,21 +32,36 @@ function modelIds(payload: unknown): string[] {
  *  LM Studio's own /api/v0/models beside it, which marks each model
  *  "loaded" or "not-loaded" and names embedding models. null when the
  *  server does not answer that way (a proxy, Ollama): /v1/models is then
- *  the only list there is. */
-async function loadedModelIds(baseUrl: string, init: RequestInit, fetchFn: typeof fetch): Promise<Set<string> | null> {
+ *  the only list there is. With LLM_n_STATUS_URL set (a proxied server)
+ *  that address is asked instead, and must answer: it was set on purpose. */
+async function loadedModelIds(server: { baseUrl: string; statusUrl?: string }, init: RequestInit, fetchFn: typeof fetch): Promise<Set<string> | null> {
+  if (server.statusUrl) {
+    const response = await fetchFn(`${server.statusUrl}/api/v0/models`, init).catch((error: unknown) => {
+      throw new Error(`Status URL did not answer: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    if (!response.ok) throw new Error(`Status URL did not answer: HTTP ${response.status}`);
+    const loaded = loadedFrom(await response.json().catch(() => null));
+    if (!loaded) throw new Error("Status URL did not list model states");
+    return loaded;
+  }
   try {
-    const response = await fetchFn(`${baseUrl.replace(/\/v1$/u, "")}/api/v0/models`, init);
-    if (!response.ok) return null;
-    const data = ((await response.json()) as { data?: unknown })?.data;
-    if (!Array.isArray(data) || data.length === 0) return null;
-    const entries = data as Array<{ id?: unknown; state?: unknown; type?: unknown }>;
-    if (!entries.every((entry) => entry && typeof entry.id === "string" && typeof entry.state === "string")) return null;
-    return new Set(entries
-      .filter((entry) => entry.state === "loaded" && entry.type !== "embeddings")
-      .map((entry) => (entry.id as string).trim()));
+    const response = await fetchFn(`${server.baseUrl.replace(/\/v1$/u, "")}/api/v0/models`, init);
+    return response.ok ? loadedFrom(await response.json()) : null;
   } catch {
     return null;
   }
+}
+
+/** The loaded chat model ids of an LM Studio /api/v0/models answer, or
+ *  null when the answer does not carry model states. */
+function loadedFrom(payload: unknown): Set<string> | null {
+  const data = (payload as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data) || data.length === 0) return null;
+  const entries = data as Array<{ id?: unknown; state?: unknown; type?: unknown }>;
+  if (!entries.every((entry) => entry && typeof entry.id === "string" && typeof entry.state === "string")) return null;
+  return new Set(entries
+    .filter((entry) => entry.state === "loaded" && entry.type !== "embeddings")
+    .map((entry) => (entry.id as string).trim()));
 }
 
 function writeRegistry(snapshot: OfficeRegistrySnapshot): void {
@@ -90,7 +105,7 @@ export async function reloadOfficeModels(fetchFn: typeof fetch = fetch): Promise
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const listed = modelIds(await response.json());
       if (listed.length === 0) throw new Error("Server returned no models");
-      const loaded = await loadedModelIds(server.baseUrl, init, fetchFn);
+      const loaded = await loadedModelIds(server, init, fetchFn);
       const models = loaded ? listed.filter((id) => loaded.has(id)) : listed;
       if (models.length === 0) throw new Error("No model is loaded");
       snapshot.servers[server.id] = { models, updatedAt: new Date().toISOString() };

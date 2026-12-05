@@ -102,6 +102,45 @@ describe("office model reload", () => {
     assert.ok(urls.includes("http://127.0.0.1:1234/api/v0/models"), "the state list sits beside /v1 on the same server");
   });
 
+  it("asks LLM_n_STATUS_URL which models are loaded when the base URL is a proxy", async () => {
+    process.env.LLM_2_STATUS_URL = "http://172.20.1.158:5555";
+    try {
+      const urls: string[] = [];
+      const statuses = await reloadOfficeModels(async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url === "http://172.20.1.158:5555/api/v0/models") {
+          return Response.json({ data: [
+            { id: "gemma-4-26b", type: "llm", state: "loaded" },
+            { id: "qwen-27b", type: "llm", state: "not-loaded" },
+            { id: "text-embedding-nomic", type: "embeddings", state: "loaded" },
+          ] });
+        }
+        if (url.endsWith("/api/v0/models")) return new Response("not found", { status: 404 });
+        return response(["gemma-4-26b", "qwen-27b", "text-embedding-nomic"]);
+      });
+      assert.deepEqual(statuses[1]?.models, ["gemma-4-26b"]);
+      assert.ok(!urls.includes("http://172.20.1.158:1234/api/v0/models"), "the status address replaces the guess beside /v1");
+    } finally {
+      delete process.env.LLM_2_STATUS_URL;
+    }
+  });
+
+  it("fails a server whose status address does not answer — it was set on purpose", async () => {
+    process.env.LLM_2_STATUS_URL = "http://172.20.1.158:5555";
+    try {
+      const statuses = await reloadOfficeModels(async (input) => {
+        if (String(input).startsWith("http://172.20.1.158:5555")) return new Response("down", { status: 500 });
+        if (String(input).endsWith("/api/v0/models")) return new Response("not found", { status: 404 });
+        return response(["gemma-4-26b"]);
+      });
+      assert.deepEqual(statuses[1]?.models, []);
+      assert.equal(statuses[1]?.error, "Status URL did not answer: HTTP 500");
+    } finally {
+      delete process.env.LLM_2_STATUS_URL;
+    }
+  });
+
   it("lists nothing before the first reload, even with LLM_MODEL set", () => {
     const legacy1 = process.env.LLM_MODEL;
     process.env.LLM_MODEL = "seeded";
