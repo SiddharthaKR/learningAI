@@ -93,3 +93,13 @@ describe("computeMenuPlacement — cap + position", () => {
 		assert.equal(p.style.width, 207);
 	});
 });
+
+describe("computeMenuPlacement — at least the anchor's width (model names, 2026-12-05)", () => {
+	it("grows to fit its content from the anchor's width up to the screen edge", () => {
+		const p = computeMenuPlacement(rect(400, 440), viewport(800), 300, "up", "left", false, true);
+		assert.equal(p.style.left, 100);
+		assert.equal(p.style.width, undefined, "content decides the width");
+		assert.equal(p.style.minWidth, 200, "never narrower than the anchor");
+		assert.equal(p.style.maxWidth, 1280 - 100 - 8, "never past the screen edge");
+	});
+});

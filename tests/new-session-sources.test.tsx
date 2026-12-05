@@ -16,8 +16,9 @@ import { catalogFor } from "../src/i18n/catalog.ts";
 const copy = catalogFor("en").activityUi;
 const checked = (html: string) => (html.match(/<input[^>]*type="checkbox"[^>]*checked=""/gu) ?? []).length;
 const MODELS = [
-	{ id: "server-1::gemma4-12b-ctx32768", label: "gemma4-12b-ctx32768 — .126" },
-	{ id: "server-2::gpt-oss-20b", label: "gpt-oss-20b — .187" },
+	{ id: "server-1::gemma4-12b-ctx32768", label: "Server 126 · gemma4-12b-ctx32768", server: "Server 126", model: "gemma4-12b-ctx32768" },
+	{ id: "server-1::qwen38-27b", label: "Server 126 · qwen38-27b", server: "Server 126", model: "qwen38-27b" },
+	{ id: "server-2::gpt-oss-20b", label: "Server 187 · gpt-oss-20b", server: "Server 187", model: "gpt-oss-20b" },
 ];
 
 describe("new-session switches", () => {
@@ -64,8 +65,8 @@ describe("new-session switches", () => {
 		const model = html.indexOf('data-testid="model-select-control"');
 		const sources = html.indexOf('data-testid="session-source-controls"');
 		assert.ok(rowStart < model && model < sources, "model and sources share the draft row in reading order");
-		assert.match(html, /title="gemma4-12b-ctx32768 — \.126"/);
-		assert.match(html, />gemma4-12b-ctx32768 — \.126</, "the pill shows model — host");
+		assert.match(html, /title="Server 126 · gemma4-12b-ctx32768"/);
+		assert.match(html, />Server 126 · gemma4-12b-ctx32768</, "the pill shows server · model");
 		assert.doesNotMatch(html, /server-1::/, "the internal id is never shown");
 	});
 
@@ -82,7 +83,7 @@ describe("new-session switches", () => {
 		assert.doesNotMatch(html, /data-testid="model-select"/);
 	});
 
-	it("renders the opened model list as styled app rows with an active check", () => {
+	it("renders the opened model list grouped by server: a heading, then that server's models", () => {
 		const html = renderToStaticMarkup(
 			<OfficeModelMenuList
 				models={MODELS}
@@ -92,12 +93,20 @@ describe("new-session switches", () => {
 			/>,
 		);
 		assert.match(html, /role="listbox"/);
-		assert.equal((html.match(/role="option"/gu) ?? []).length, 2);
+		assert.equal((html.match(/role="option"/gu) ?? []).length, 3);
+		assert.equal((html.match(/role="group"/gu) ?? []).length, 2, "one group per server");
+		const h126 = html.indexOf(">Server 126<");
+		const h187 = html.indexOf(">Server 187<");
+		assert.ok(h126 >= 0 && h187 > h126, "headings in server order");
+		const qwen = html.indexOf(">qwen38-27b<");
+		assert.ok(qwen > h126 && qwen < h187, "a model sits under its server");
+		assert.ok(html.indexOf(">gpt-oss-20b<") > h187);
+		assert.doesNotMatch(html, />Server 126 · /, "rows show the model alone; the heading names the server");
 		assert.equal((html.match(/aria-selected="true"/gu) ?? []).length, 1);
 		assert.match(html, /px-3 py-2/);
 		assert.match(html, /hover:bg-accent/);
-		assert.match(html, />gpt-oss-20b — \.187</);
 		assert.doesNotMatch(html, /server-2::/);
+		assert.doesNotMatch(html, /truncate/, "full names: never cut with an ellipsis");
 		assert.doesNotMatch(html, /<select/);
 	});
 });

@@ -77,6 +77,7 @@ export function computeMenuPlacement(
 	preferredSide: MenuSide,
 	align: MenuAlign,
 	matchAnchorWidth = false,
+	minAnchorWidth = false,
 ): MenuPlacement {
 	const availDown = viewport.height - EDGE - (rect.bottom + GAP);
 	const availUp = rect.top - GAP - EDGE;
@@ -96,9 +97,14 @@ export function computeMenuPlacement(
 		align === "right" ? { right: viewport.width - rect.right } : { left: rect.left };
 	const vertical: Record<string, number> =
 		side === "down" ? { top: rect.bottom + GAP } : { bottom: viewport.height - rect.top + GAP };
+	// minAnchorWidth: content decides, from the anchor's width up to the
+	// screen edge on the side the menu grows toward.
+	const fit: Record<string, number> = minAnchorWidth
+		? { minWidth: rect.right - rect.left, maxWidth: (align === "right" ? rect.right : viewport.width - rect.left) - EDGE }
+		: {};
 	return {
 		side,
-		style: { ...horizontal, ...vertical, ...(matchAnchorWidth ? { width: rect.right - rect.left } : {}) },
+		style: { ...horizontal, ...vertical, ...(matchAnchorWidth ? { width: rect.right - rect.left } : {}), ...fit },
 		maxHeight,
 	};
 }
@@ -113,6 +119,7 @@ export function MenuShell({
 	preferredSide,
 	align = "right",
 	matchAnchorWidth = false,
+	minAnchorWidth = false,
 	menuClass,
 	children,
 }: {
@@ -127,6 +134,9 @@ export function MenuShell({
 	/** Match both horizontal edges to the trigger instead of choosing an
 	 *  independent content width. */
 	matchAnchorWidth?: boolean;
+	/** Fit the content: at least the trigger's width, at most to the screen
+	 *  edge (full model names, 2026-12-05). */
+	minAnchorWidth?: boolean;
 	/** The menu body classes: width, border, bg, padding, text — the
 	 *  shell adds position, z-index, the height cap, and scrolling. */
 	menuClass: string;
@@ -214,6 +224,7 @@ export function MenuShell({
 				preferredSide,
 				align,
 				matchAnchorWidth,
+				minAnchorWidth,
 			);
 			setPlaced(p);
 		};
@@ -229,7 +240,7 @@ export function MenuShell({
 			window.removeEventListener("scroll", rePlace, true);
 			window.removeEventListener("resize", rePlace);
 		};
-	}, [anchorRef, anchorTestid, preferredSide, align, matchAnchorWidth]);
+	}, [anchorRef, anchorTestid, preferredSide, align, matchAnchorWidth, minAnchorWidth]);
 
 	// First pass: mounted hidden at the viewport's top-left so the layout
 	// effect can measure the real content height before anything is seen.

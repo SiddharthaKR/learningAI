@@ -6,8 +6,12 @@ import { createContext, useContext, type ReactNode } from "react";
 export interface OfficeModelOption {
 	/** Composite id (`server-1::gpt-oss-120b`), never shown. */
 	id: string;
-	/** "gpt-oss-120b — .126" (owner, 2026-12-04). */
+	/** "Server 187 · gpt-oss-120b" — the button and messages (owner, 2026-12-05). */
 	label: string;
+	/** The server's name (LLM[_n]_NAME): the menu heading the model sits under. */
+	server: string;
+	/** The model alone, as the row under its server's heading reads. */
+	model: string;
 }
 
 /**

@@ -70,12 +70,16 @@ export function ModelMenuList({
 		listRef.current?.querySelector(`[data-idx="${menuIdx}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [menuIdx]);
 
-	// The filtered, ranked model list.
-	const results = (models ?? [])
+	// The filtered, ranked model list, then gathered by server (owner,
+	// 2026-12-05): each server's models together, under its name, servers
+	// in the order their best match ranks.
+	const ranked = (models ?? [])
 		.map((m) => ({ m, s: fuzzyScore(query, m.provider, m.id, m.name) }))
 		.filter((r) => r.s !== null)
 		.sort((a, b) => b.s! - a.s! || a.m.id.localeCompare(b.m.id))
 		.map((r) => r.m);
+	const groupOrder = [...new Set(ranked.map((m) => m.serverLabel ?? ""))];
+	const results = groupOrder.flatMap((group) => ranked.filter((m) => (m.serverLabel ?? "") === group));
 
 	return (
 		<>
@@ -116,6 +120,9 @@ export function ModelMenuList({
 			<ul ref={listRef} data-testid="model-list" className="flex max-h-72 flex-col overflow-y-auto px-1">
 				{results.map((m, i) => (
 					<li key={`${m.provider}/${m.id}`}>
+						{m.serverLabel && m.serverLabel !== results[i - 1]?.serverLabel && (
+							<div data-testid="model-group" className="px-2 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{m.serverLabel}</div>
+						)}
 						<button
 							type="button"
 							data-testid={`model-option-${m.id.replace(/[^a-z0-9-]/gi, "_")}`}
@@ -126,13 +133,13 @@ export function ModelMenuList({
 							}${m.id === effectiveId && m.provider === (effectiveProvider ?? m.provider) && i !== menuIdx ? " bg-muted/60" : ""}`}
 						>
 							<span className="flex items-center justify-between gap-2">
-								<span className="truncate text-card-foreground">{m.name}</span>
+								<span className="min-w-0 text-card-foreground [overflow-wrap:anywhere]">{m.upstreamId ?? m.name}</span>
 								<span className="shrink-0 tabular-nums text-muted-foreground" title="USD per 1M tokens in/out">
 									{priceLabel(m.cost)}
 								</span>
 							</span>
 							<span className="flex items-center justify-between gap-2 text-muted-foreground">
-								{/* Office rows: the name already says model — host; the internal id is never shown (2026-12-04). */}
+								{/* Office rows: the heading names the server; the internal id is never shown (2026-12-04). */}
 								<span className="truncate">{m.serverId ? "" : `${m.provider} · ${m.id}`}</span>
 								<span className="shrink-0 tabular-nums">{formatTokens(m.contextWindow)}</span>
 							</span>

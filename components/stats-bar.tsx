@@ -65,8 +65,13 @@ export function OfficeModelMenuList({ models, selected, label, onPick }: {
  onPick: (model: string) => void;
 }) {
  return (
-  <div role="listbox" aria-label={label} className="flex flex-col gap-1">
-   {models.map((model) => {
+  <div role="listbox" aria-label={label} className="flex flex-col gap-2">
+   {/* One group per server, in server order (owner, 2026-12-05): the
+       server's name as the heading, its models under it by name. */}
+   {serverGroups(models).map(({ server, models: group }) => (
+    <div key={server} role="group" aria-label={server} className="flex flex-col gap-1">
+     <div className="px-3 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground" aria-hidden>{server}</div>
+     {group.map((model) => {
     const active = model.id === selected;
     return (
      <button
@@ -78,17 +83,28 @@ export function OfficeModelMenuList({ models, selected, label, onPick }: {
       onClick={() => onPick(model.id)}
       className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 ${active ? "bg-accent/70 text-accent-foreground" : "text-card-foreground"}`}
      >
-      <span className="min-w-0 truncate font-medium">{model.label}</span>
+      {/* The full name, never cut (2026-12-05): the menu grows to fit, and a
+          name longer than the screen allows wraps. */}
+      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{model.model}</span>
       {active && <CheckIcon aria-hidden className="size-4 shrink-0 text-primary" />}
      </button>
     );
-   })}
+     })}
+    </div>
+   ))}
   </div>
  );
 }
 
+/** Models split by server, servers in the order they first appear. */
+function serverGroups(models: OfficeModelOption[]): Array<{ server: string; models: OfficeModelOption[] }> {
+ const groups = new Map<string, OfficeModelOption[]>();
+ for (const model of models) groups.set(model.server, [...(groups.get(model.server) ?? []), model]);
+ return [...groups].map(([server, group]) => ({ server, models: group }));
+}
+
 /** The new-session screen's model dropdown (model selection, owner 2026-11-27):
- *  the available models as "model — host", always shown — even with only
+ *  the available models grouped by server, always shown — even with only
  *  one. With none available it says so; the screen blocks send (2026-12-04). */
 export function ModelSelect({ value, onChange }: { value: string; onChange: (model: string) => void }) {
  const copy = useI18n().activityUi;
@@ -150,8 +166,8 @@ export function ModelSelect({ value, onChange }: { value: string; onChange: (mod
      testid="new-session-model-menu"
      preferredSide="up"
      align="left"
-     matchAnchorWidth
-     menuClass="flex max-w-[calc(100vw-1rem)] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
+     minAnchorWidth
+     menuClass="flex flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
     >
      <OfficeModelMenuList models={models} selected={value} label={copy.model} onPick={pick} />
     </MenuShell>

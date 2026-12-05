@@ -25,10 +25,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 	const accepted = incoming.get("accept-language")?.split(",")[0]?.trim().toLowerCase() ?? "";
 	const language = account?.uiLanguage ?? (accepted.startsWith("ja") ? "ja" : "en");
 	// The new-session model dropdown (model selection, 2026-11-27): only the
-	// available models, labelled "model — host" (2026-12-04); signed-in only.
+	// available models, grouped by server, labelled "Server · model" (2026-12-05); signed-in only.
 	let models: OfficeModelOption[] = [];
 	try {
-		if (account) models = officeModels().map((m) => ({ id: m.model, label: officeModelLabel(m) }));
+		if (account) models = officeModels().map((m) => ({ id: m.model, label: officeModelLabel(m), server: m.label, model: m.upstreamModel }));
 	} catch {
 		// A broken .env surfaces on the first model call with its real error.
 	}

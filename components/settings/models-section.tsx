@@ -14,7 +14,7 @@ import { CommitInput, SettingsGroup, SettingsRow, ThinSelect, Toggle } from "./c
 
 function modelLabel(model: ModelCatalogResponse["models"][number]): string {
   return model.serverLabel
-    ? `${model.upstreamId ?? model.name} — ${model.serverLabel}`
+    ? `${model.serverLabel} · ${model.upstreamId ?? model.name}`
     : model.name;
 }
 
@@ -119,7 +119,18 @@ export function ModelsSection({
           >
             {!selected && <option value="">{copy.chooseModel}</option>}
             {selected && !selectedExists && <option value={selected}>{copy.unavailableModel}</option>}
-            {catalog?.models.map((model) => (
+            {/* One group per server (owner, 2026-12-05). */}
+            {servers.map((server) => {
+              const listed = catalog?.models.filter((model) => model.serverId === server.id) ?? [];
+              return listed.length > 0 && (
+                <optgroup key={server.id} label={server.label}>
+                  {listed.map((model) => (
+                    <option key={`${model.provider}:${model.id}`} value={model.id}>{model.upstreamId ?? model.name}</option>
+                  ))}
+                </optgroup>
+              );
+            })}
+            {catalog?.models.filter((model) => !model.serverId).map((model) => (
               <option key={`${model.provider}:${model.id}`} value={model.id}>{modelLabel(model)}</option>
             ))}
           </ThinSelect>
