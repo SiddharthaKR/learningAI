@@ -105,3 +105,19 @@ export async function reloadOfficeModels(fetchFn: typeof fetch = fetch): Promise
   writeRegistry(snapshot);
   return officeServerStatuses();
 }
+
+/** The reload a server start runs (owner, 2026-12-05): after a deploy or a
+ *  restart the picker is current without anyone pressing Reload. Awaited
+ *  before the server takes requests (each server times out at 5 s), and
+ *  never throws: a down server is saved as failed like any reload, and a
+ *  broken .env is only logged — it surfaces on the first model call. */
+export async function reloadOfficeModelsAtStartup(fetchFn: typeof fetch = fetch): Promise<void> {
+  try {
+    const statuses = await reloadOfficeModels(fetchFn);
+    for (const status of statuses) {
+      console.info(`[models] ${status.id} (${status.label}): ${status.error ? `failed — ${status.error}` : status.models.join(", ")}`);
+    }
+  } catch (error) {
+    console.error(`[models] reload at start failed — ${error instanceof Error ? error.message : String(error)}`);
+  }
+}

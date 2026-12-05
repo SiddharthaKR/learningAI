@@ -10,7 +10,7 @@ process.env.LLM_2_VISION = "true";
 process.env.LLM_2_REASONING = "true";
 process.env.NO_PROXY = `${process.env.NO_PROXY},172.20.1.158`;
 
-const { reloadOfficeModels } = await import("../src/server/office-model-registry.ts");
+const { reloadOfficeModels, reloadOfficeModelsAtStartup } = await import("../src/server/office-model-registry.ts");
 const { officeModels } = await import("../src/core/office-config.ts");
 const { modelCatalog } = await import("../src/server/model-catalog.ts");
 
@@ -127,6 +127,25 @@ describe("office model reload", () => {
     } finally {
       if (legacy1) process.env.LLM_MODEL = legacy1;
       if (legacy2) process.env.LLM_2_MODEL = legacy2;
+    }
+  });
+});
+
+describe("reload at server start (owner, 2026-12-05)", () => {
+  it("fills the list on start, so nobody has to press Reload after a deploy", async () => {
+    await reloadOfficeModelsAtStartup(async () => response(["gpt-oss-120b"]));
+    assert.deepEqual(officeModels().map((model) => model.model), ["server-1::gpt-oss-120b", "server-2::gpt-oss-120b"]);
+  });
+
+  it("never stops the server from starting — a down server or a broken .env is only logged", async () => {
+    await reloadOfficeModelsAtStartup(async () => { throw new Error("offline"); });
+    assert.deepEqual(officeModels(), []);
+    const saved = process.env.LLM_BASE_URL;
+    process.env.LLM_BASE_URL = "not a url";
+    try {
+      await reloadOfficeModelsAtStartup(async () => response(["x"]));
+    } finally {
+      process.env.LLM_BASE_URL = saved;
     }
   });
 });
