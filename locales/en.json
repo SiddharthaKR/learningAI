@@ -393,7 +393,7 @@
     "reloadModelsHint": "Check both configured servers for models that are loaded now.",
     "loadingModels": "Loading model catalog…",
     "defaultModel": "Default model",
-    "defaultModelHint": "Used for new sessions, notes, images, and unavailable-session fallback.",
+    "defaultModelHint": "Used for new sessions, notes and images.",
     "chooseModel": "Choose a model",
     "unavailableModel": "Selected model is unavailable",
     "modelServer": "Server",

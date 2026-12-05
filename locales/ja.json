@@ -393,7 +393,7 @@
     "reloadModelsHint": "設定済みの両方のサーバーで現在読み込まれているモデルを確認します。",
     "loadingModels": "モデルカタログを読み込み中…",
     "defaultModel": "既定のモデル",
-    "defaultModelHint": "新しいセッション、ノート、画像、利用不可モデルの代替に使用します。",
+    "defaultModelHint": "新しいセッション、ノート、画像に使用します。",
     "chooseModel": "モデルを選択",
     "unavailableModel": "選択中のモデルは利用できません",
     "modelServer": "サーバー",

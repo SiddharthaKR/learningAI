@@ -27,6 +27,28 @@ function modelIds(payload: unknown): string[] {
   }))].sort((a, b) => a.localeCompare(b));
 }
 
+/** LM Studio's loaded chat models (owner, 2026-12-05: never list an
+ *  unloaded model). /v1/models can list every downloaded model, so ask
+ *  LM Studio's own /api/v0/models beside it, which marks each model
+ *  "loaded" or "not-loaded" and names embedding models. null when the
+ *  server does not answer that way (a proxy, Ollama): /v1/models is then
+ *  the only list there is. */
+async function loadedModelIds(baseUrl: string, init: RequestInit, fetchFn: typeof fetch): Promise<Set<string> | null> {
+  try {
+    const response = await fetchFn(`${baseUrl.replace(/\/v1$/u, "")}/api/v0/models`, init);
+    if (!response.ok) return null;
+    const data = ((await response.json()) as { data?: unknown })?.data;
+    if (!Array.isArray(data) || data.length === 0) return null;
+    const entries = data as Array<{ id?: unknown; state?: unknown; type?: unknown }>;
+    if (!entries.every((entry) => entry && typeof entry.id === "string" && typeof entry.state === "string")) return null;
+    return new Set(entries
+      .filter((entry) => entry.state === "loaded" && entry.type !== "embeddings")
+      .map((entry) => (entry.id as string).trim()));
+  } catch {
+    return null;
+  }
+}
+
 function writeRegistry(snapshot: OfficeRegistrySnapshot): void {
   fs.mkdirSync(path.dirname(MODEL_REGISTRY_FILE), { recursive: true });
   const temporary = `${MODEL_REGISTRY_FILE}.${process.pid}.tmp`;
@@ -60,13 +82,17 @@ export async function reloadOfficeModels(fetchFn: typeof fetch = fetch): Promise
   const snapshot = readOfficeRegistry();
   await Promise.all(officeServers().map(async (server) => {
     try {
-      const response = await fetchFn(`${server.baseUrl}/models`, {
+      const init = {
         signal: AbortSignal.timeout(5000),
         headers: server.apiKey ? { authorization: `Bearer ${server.apiKey}` } : undefined,
-      });
+      };
+      const response = await fetchFn(`${server.baseUrl}/models`, init);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const models = modelIds(await response.json());
-      if (models.length === 0) throw new Error("Server returned no models");
+      const listed = modelIds(await response.json());
+      if (listed.length === 0) throw new Error("Server returned no models");
+      const loaded = await loadedModelIds(server.baseUrl, init, fetchFn);
+      const models = loaded ? listed.filter((id) => loaded.has(id)) : listed;
+      if (models.length === 0) throw new Error("No model is loaded");
       snapshot.servers[server.id] = { models, updatedAt: new Date().toISOString() };
     } catch (error) {
       snapshot.servers[server.id] = {

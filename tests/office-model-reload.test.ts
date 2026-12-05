@@ -64,6 +64,44 @@ describe("office model reload", () => {
     assert.deepEqual(officeModels().map((model) => model.model), ["server-1::a", "server-2::a"]);
   });
 
+  it("keeps only the models LM Studio reports loaded, and no embedding models", async () => {
+    const statuses = await reloadOfficeModels(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/api/v0/models")) {
+        return Response.json({ data: [
+          { id: "gpt-oss-120b", type: "llm", state: "loaded" },
+          { id: "qwen-27b", type: "llm", state: "not-loaded" },
+          { id: "text-embedding-nomic", type: "embeddings", state: "loaded" },
+        ] });
+      }
+      return response(["gpt-oss-120b", "qwen-27b", "text-embedding-nomic"]);
+    });
+    assert.deepEqual(statuses.map((status) => status.models), [["gpt-oss-120b"], ["gpt-oss-120b"]]);
+  });
+
+  it("lists nothing from a server with no model loaded, and says why", async () => {
+    const statuses = await reloadOfficeModels(async (input) => {
+      if (String(input).endsWith("/api/v0/models")) return Response.json({ data: [{ id: "qwen-27b", type: "llm", state: "not-loaded" }] });
+      return response(["qwen-27b"]);
+    });
+    assert.deepEqual(statuses[0]?.models, []);
+    assert.equal(statuses[0]?.error, "No model is loaded");
+    assert.deepEqual(officeModels(), []);
+  });
+
+  it("uses /v1/models when the server does not report loaded state (a proxy, Ollama)", async () => {
+    const urls: string[] = [];
+    const statuses = await reloadOfficeModels(async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.endsWith("/api/v0/models")) return new Response("not found", { status: 404 });
+      return response(["gemma-4-26b"]);
+    });
+    assert.deepEqual(statuses[0]?.models, ["gemma-4-26b"]);
+    assert.equal(statuses[0]?.error, undefined);
+    assert.ok(urls.includes("http://127.0.0.1:1234/api/v0/models"), "the state list sits beside /v1 on the same server");
+  });
+
   it("lists nothing before the first reload, even with LLM_MODEL set", () => {
     const legacy1 = process.env.LLM_MODEL;
     process.env.LLM_MODEL = "seeded";
